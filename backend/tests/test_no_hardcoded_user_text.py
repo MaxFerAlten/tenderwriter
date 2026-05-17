@@ -189,3 +189,36 @@ def test_detector_flags_obvious_user_string() -> None:
     assert any(
         "Please provide a valid tender document" in v for _, v in found
     ), "Detector failed to flag an obvious user-facing literal"
+
+
+def test_detector_exempts_structural_categories() -> None:
+    src = (
+        '"""Module docstring with prose words here."""\n'
+        "import re\n"
+        "import structlog\n"
+        "logger = structlog.get_logger()\n"
+        "RX = re.compile(r'some pattern with spaces')\n"
+        "def g():\n"
+        '    """Function docstring sentence."""\n'
+        '    logger.info("operator log message here")\n'
+        '    url = "https://example.com/v1/chat"\n'
+        '    code = "RAG_MODE_QA"\n'
+        "    return RX\n"
+    )
+    found = {v for _, v in find_hardcoded_user_text(src)}
+    assert found == set(), f"Structural exemptions leaked: {found}"
+
+
+def test_allowlisted_internal_strings_stay_exempt_in_real_files() -> None:
+    # Sanity: the documented internal guard is detected (so the allowlist
+    # entry is load-bearing) but allowlisted, not an offender.
+    eng = find_hardcoded_user_text(
+        (REPO_BACKEND / "app/rag/engine.py").read_text(encoding="utf-8")
+    )
+    assert any(
+        "HybridRAG Engine not initialized yet." in v for _, v in eng
+    ), "Expected the internal init-guard literal to be detected (then allowlisted)"
+    assert (
+        "app/rag/engine.py",
+        "HybridRAG Engine not initialized yet.",
+    ) in ALLOWLIST
