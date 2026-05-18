@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import ast
 import pathlib
 
@@ -15,7 +17,7 @@ PAYLOAD_KWARGS = {
 # (relpath, offender_text) pairs intentionally retained. Each entry MUST be
 # preceded by a one-line justification comment. Seeded empty: the file is
 # clean after externalization.
-ALLOWLIST: frozenset = frozenset()
+ALLOWLIST: frozenset[tuple[str, str]] = frozenset()
 
 
 def _is_call(node: ast.AST) -> bool:
@@ -113,3 +115,14 @@ def test_guard_allows_loader_built_dict(tmp_path):
         encoding="utf-8",
     )
     assert find_offenders(ok) == []
+
+
+def test_guard_detects_module_level_literal(tmp_path):
+    poisoned = tmp_path / "modlevel.py"
+    poisoned.write_text(
+        "class ProcedureProfile: pass\n"
+        "_BAD = ('oscat', 'sct')\n",
+        encoding="utf-8",
+    )
+    offenders = find_offenders(poisoned)
+    assert any("module-level" in t for _, _, t in offenders)
