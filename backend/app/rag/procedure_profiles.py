@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
+from app.rag.internal_prompting import load_keyword_group
+
 ProfileKind = Literal["base", "sector", "tender_instance"]
 
 
@@ -58,98 +60,48 @@ BASE_PROCUREMENT_PROFILE = ProcedureProfile(
     enabled_by_default=True,
 )
 
-_OSCAT_ANCHORS: tuple[str, ...] = (
-    "gitlab",
-    "sonar",
-    "nexus",
-    "vulnerability assessment",
-    "dpa",
-    "gpa",
-    "gva",
-    "sme",
-    "mam",
-    "sts",
-    "devsecops",
-    "oscat",
-)
-_SCT_ANCHORS: tuple[str, ...] = (
-    "cctt",
-    "rtpc",
-    "presa in carico",
-    "fase transitoria",
-    "qualificazione acn",
-    "tix",
-    "via san piero a quaracchi",
-    "sistema cloud toscana",
-    "sistema cloud toscano",
-    "sct",
-)
+_OSCAT_SCT_ASSET = "profiles/oscat-sct-toscana"
 
-OSCAT_SCT_TOSCANA_PROFILE = ProcedureProfile(
-    profile_id="oscat_sct_toscana",
-    kind="tender_instance",
-    enabled_by_default=False,
-    procedure_anchors={"OSCAT": _OSCAT_ANCHORS, "SCT": _SCT_ANCHORS},
-    contamination_markers=(
-        r"sct[-\s]*tix",
-        r"tix[-\s]*sct",
-        r"cctt",
-        r"estar",
-        r"impianti\s+industriali",
-        r"sistema\s+cloud\s+toscana",
-        r"determin[ae]\s+acn",
-        r"acn\s+n\.?\s*\d+",
-        r"csirt\s+regional[ei]?",
-        r"sanit[aà]\s+digitale",
-        r"missione\s+1",
-        r"pnrr",
-    ),
-    identity_markers=(
-        r"gitlab",
-        r"sonar",
-        r"nexus",
-        r"devsecops",
-        r"continuous\s+integration",
-        r"continuous\s+delivery",
-        r"continuous\s+deployment",
-        r"ci\s*/\s*cd",
-        r"vulnerability\s+assessment",
-        r"analisi\s+(?:statica\s+|del\s+)?(?:codice\s+sorgente|codice)",
-        r"pipeline\s+(?:ci|cd|di\s+rilascio)",
-    ),
-    address_patterns=(r"via\s+san\s+piero\s+a\s+quaracchi\s+\d+",),
-    critical_coverage_queries_it=(
-        "OSCAT CIG identificativo procedura",
-        "OSCAT durata accordo quadro fase transitoria regime",
-        "OSCAT importo base gara valore stimato opzioni",
-        "OSCAT luogo sede svolgimento servizio",
-        "OSCAT integrazione SCT CCTT RTPC CMDBuild",
-        "OSCAT GitLab Sonar Nexus Vulnerability Assessment",
-        "qualificazione ACN CCTT RTPC fase transitoria gara",
-        "CCTT monitoraggio governance servizi cloud Toscana",
-        "CO-LO-KW colocation energia impianti industriali SLA",
-    ),
-    critical_coverage_queries_en=(
-        "OSCAT CIG procedure identifier",
-        "OSCAT duration framework agreement transition phase",
-        "OSCAT amount tender base estimated value options",
-        "OSCAT location place of service",
-        "OSCAT integration SCT CCTT RTPC CMDBuild",
-        "OSCAT GitLab Sonar Nexus Vulnerability Assessment",
-        "ACN qualification CCTT RTPC transition phase tender",
-        "CCTT monitoring governance cloud services",
-        "CO-LO-KW colocation energy industrial plants SLA",
-    ),
-    graph_query_terms=("acn", "oscat", "sct"),
-    activation_anchors=(
-        "oscat",
-        "sct",
-        "cctt",
-        "rtpc",
-        "sistema cloud toscana",
-        "sistema cloud toscano",
-    ),
-)
+
+def build_profile_from_asset(profile_id: str) -> ProcedureProfile:
+    """Hydrate a tender-instance ProcedureProfile from its internalprompting
+    asset. The structural skeleton (id, kind, default flag, canonical label
+    order) stays in code; only the string payload is loaded from the asset.
+
+    Eager / fail-loud: a missing or empty asset group makes
+    ``load_keyword_group`` raise ``ValueError`` at import time. A missing
+    in-package asset is a broken build artifact (same posture as the
+    engine-messages assets), so failing loud is intentional.
+
+    Currently only ``"oscat_sct_toscana"`` is supported; any other id raises
+    ``KeyError``. Adding a profile means extending the dispatch below and
+    shipping its ``profiles/<id>`` asset (it + en).
+    """
+    if profile_id != "oscat_sct_toscana":
+        raise KeyError(profile_id)
+
+    def grp(name: str, language: str = "it") -> tuple[str, ...]:
+        return load_keyword_group(_OSCAT_SCT_ASSET, name, language=language)
+
+    return ProcedureProfile(
+        profile_id="oscat_sct_toscana",
+        kind="tender_instance",
+        enabled_by_default=False,
+        procedure_anchors={
+            "OSCAT": grp("Procedure Anchors OSCAT"),
+            "SCT": grp("Procedure Anchors SCT"),
+        },
+        contamination_markers=grp("Contamination Markers"),
+        identity_markers=grp("Identity Markers"),
+        address_patterns=grp("Address Patterns"),
+        critical_coverage_queries_it=grp("Critical Coverage Queries", "it"),
+        critical_coverage_queries_en=grp("Critical Coverage Queries", "en"),
+        graph_query_terms=grp("Graph Query Terms"),
+        activation_anchors=grp("Activation Anchors"),
+    )
+
+
+OSCAT_SCT_TOSCANA_PROFILE = build_profile_from_asset("oscat_sct_toscana")
 
 _REGISTRY: dict[str, ProcedureProfile] = {
     BASE_PROCUREMENT_PROFILE.profile_id: BASE_PROCUREMENT_PROFILE,
