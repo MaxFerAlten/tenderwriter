@@ -72,6 +72,10 @@ def build_profile_from_asset(profile_id: str) -> ProcedureProfile:
     ``load_keyword_group`` raise ``ValueError`` at import time. A missing
     in-package asset is a broken build artifact (same posture as the
     engine-messages assets), so failing loud is intentional.
+
+    Currently only ``"oscat_sct_toscana"`` is supported; any other id raises
+    ``KeyError``. Adding a profile means extending the dispatch below and
+    shipping its ``profiles/<id>`` asset (it + en).
     """
     if profile_id != "oscat_sct_toscana":
         raise KeyError(profile_id)
