@@ -254,6 +254,41 @@ class RagScopeFilterTests(unittest.IsolatedAsyncioTestCase):
             retrieved.sources,
         )
 
+    async def test_multiple_graph_candidates_are_preserved_in_final_sources(self) -> None:
+        engine = HybridRAGEngine()
+        dense_results = [
+            SimpleNamespace(
+                text=f"dense-{index}",
+                score=1.0 - (index / 100),
+                metadata={},
+                sources=["dense"],
+                source_scores={"dense": 1.0 - (index / 100)},
+            )
+            for index in range(12)
+        ]
+        graph_results = [
+            SimpleNamespace(
+                text=f"graph-{index}",
+                score=0.4 - (index / 100),
+                metadata={"source": "knowledge_graph"},
+                sources=["graph"],
+                source_scores={"graph": 0.4 - (index / 100)},
+            )
+            for index in range(4)
+        ]
+
+        selected = engine._select_final_reranked_results(
+            dense_results + graph_results,
+            top_k=12,
+            retriever_selection={"dense": True, "sparse": True, "graph": True},
+        )
+
+        self.assertEqual(len(selected), 12)
+        self.assertEqual(
+            sum("graph" in engine._result_retriever_sources(result) for result in selected),
+            3,
+        )
+
     async def test_graph_search_prefers_tender_scoped_nodes_with_tender_filter(self) -> None:
         retriever = GraphRetriever()
         tender_result = GraphSearchResult(
@@ -301,6 +336,43 @@ class RagScopeFilterTests(unittest.IsolatedAsyncioTestCase):
         project_mock.assert_not_awaited()
         member_mock.assert_not_awaited()
         self.assertEqual([item.entity_type for item in results], ["Tender", "Requirement"])
+
+    async def test_graph_search_includes_requirements_for_broad_queries_without_filters(self) -> None:
+        retriever = GraphRetriever()
+        requirement_result = GraphSearchResult(
+            text="Requirement: Il concorrente deve possedere la Qualificazione ACN.",
+            score=0.85,
+            metadata={"source": "knowledge_graph", "tender_id": "1"},
+            entity_type="Requirement",
+            relationships=[],
+        )
+
+        with (
+            patch.object(retriever, "_search_evidence_chunks", AsyncMock(return_value=[])),
+            patch.object(retriever, "_search_tenders", AsyncMock(return_value=[])) as tender_mock,
+            patch.object(retriever, "_search_projects", AsyncMock(return_value=[])) as project_mock,
+            patch.object(
+                retriever,
+                "_search_team_members",
+                AsyncMock(return_value=[]),
+            ) as member_mock,
+            patch.object(
+                retriever,
+                "_search_requirements",
+                AsyncMock(return_value=[requirement_result]),
+            ) as requirement_mock,
+        ):
+            results = await retriever.search(
+                "descrivimi la gara della regione toscana",
+                top_k=5,
+                filters=None,
+            )
+
+        tender_mock.assert_not_awaited()
+        project_mock.assert_awaited_once()
+        member_mock.assert_awaited_once()
+        requirement_mock.assert_awaited_once()
+        self.assertEqual([item.entity_type for item in results], ["Requirement"])
 
     async def test_graph_search_uses_evidence_chunks_for_ontology_filter(self) -> None:
         retriever = GraphRetriever()
