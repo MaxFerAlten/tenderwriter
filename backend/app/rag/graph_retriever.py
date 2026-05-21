@@ -534,6 +534,11 @@ class GraphRetriever:
 
         return str(tender_id)
 
+    async def _run_cypher(self, cypher: str, parameters: Mapping) -> list[dict]:
+        async with self._driver.session() as session:
+            cursor = await session.run(cypher, dict(parameters))
+            return await cursor.data()
+
     async def _search_evidence_chunks(
         self,
         query: str,
@@ -550,7 +555,7 @@ class GraphRetriever:
 
         cypher = """
         MATCH (c:EvidenceChunk)
-        WHERE any(kw IN keywords WHERE
+        WHERE any(kw IN $keywords WHERE
                toLower(coalesce(c.text, "")) CONTAINS kw
                OR toLower(coalesce(c.section_title, "")) CONTAINS kw)
           AND (
@@ -562,25 +567,23 @@ class GraphRetriever:
         """
 
         results: list[GraphSearchResult] = []
-        async with self._driver.session() as session:
-            cursor = await session.run(
-                cypher,
-                parameters_={
-                    "keywords": keywords,
-                    "limit": max(top_k * 3, top_k),
-                    "tender_id": tender_id_filter,
-                },
-            )
-            records = await cursor.data()
+        records = await self._run_cypher(
+            cypher,
+            {
+                "keywords": keywords,
+                "limit": max(top_k * 3, top_k),
+                "tender_id": tender_id_filter,
+            },
+        )
 
-            for record in records:
-                result = self._build_evidence_chunk_result(
-                    record["c"],
-                    ontology_domains=ontology_domains,
-                )
-                if result:
-                    result.score += min(self._keyword_overlap(result.text, keywords), 6) * 0.03
-                    results.append(result)
+        for record in records:
+            result = self._build_evidence_chunk_result(
+                record["c"],
+                ontology_domains=ontology_domains,
+            )
+            if result:
+                result.score += min(self._keyword_overlap(result.text, keywords), 6) * 0.03
+                results.append(result)
 
         results.sort(key=lambda item: item.score, reverse=True)
         return results[:top_k]
@@ -776,53 +779,51 @@ class GraphRetriever:
         """
 
         results: list[GraphSearchResult] = []
-        async with self._driver.session() as session:
-            cursor = await session.run(cypher, parameters_={"tender_id": tender_id})
-            records = await cursor.data()
+        records = await self._run_cypher(cypher, {"tender_id": tender_id})
 
-            for record in records:
-                tender = record["t"]
-                requirements = record.get("requirements", [])
+        for record in records:
+            tender = record["t"]
+            requirements = record.get("requirements", [])
 
-                tender_title = tender.get('title', tender.get('id', self._msgs.unknown))
-                text_parts = [
-                    f"{self._msgs.label_tender}: {tender_title}",
-                ]
+            tender_title = tender.get('title', tender.get('id', self._msgs.unknown))
+            text_parts = [
+                f"{self._msgs.label_tender}: {tender_title}",
+            ]
 
-                if tender.get("client"):
-                    text_parts.append(f"{self._msgs.label_client}: {tender.get('client')}")
-                if tender.get("category"):
-                    text_parts.append(f"{self._msgs.label_category}: {tender.get('category')}")
-                if tender.get("status"):
-                    text_parts.append(f"{self._msgs.label_status}: {tender.get('status')}")
-                if tender.get("deadline"):
-                    text_parts.append(f"{self._msgs.label_deadline}: {tender.get('deadline')}")
+            if tender.get("client"):
+                text_parts.append(f"{self._msgs.label_client}: {tender.get('client')}")
+            if tender.get("category"):
+                text_parts.append(f"{self._msgs.label_category}: {tender.get('category')}")
+            if tender.get("status"):
+                text_parts.append(f"{self._msgs.label_status}: {tender.get('status')}")
+            if tender.get("deadline"):
+                text_parts.append(f"{self._msgs.label_deadline}: {tender.get('deadline')}")
 
-                requirement_summaries = [
-                    str(requirement.get("text") or "").strip()
-                    for requirement in requirements
-                    if requirement and str(requirement.get("text") or "").strip()
-                ]
-                if requirement_summaries:
-                    known_reqs = "; ".join(requirement_summaries[:5])
-                    text_parts.append(f"{self._msgs.label_known_requirements}: {known_reqs}")
+            requirement_summaries = [
+                str(requirement.get("text") or "").strip()
+                for requirement in requirements
+                if requirement and str(requirement.get("text") or "").strip()
+            ]
+            if requirement_summaries:
+                known_reqs = "; ".join(requirement_summaries[:5])
+                text_parts.append(f"{self._msgs.label_known_requirements}: {known_reqs}")
 
-                results.append(
-                    GraphSearchResult(
-                        text="\n".join(text_parts),
-                        score=0.95,
-                        metadata={
-                            "source": "knowledge_graph",
-                            "entity_id": tender.get("id"),
-                            "tender_id": tender.get("id"),
-                        },
-                        entity_type="Tender",
-                        relationships=[
-                            {"type": "HAS_REQUIREMENT", "target": summary}
-                            for summary in requirement_summaries[:5]
-                        ],
-                    )
+            results.append(
+                GraphSearchResult(
+                    text="\n".join(text_parts),
+                    score=0.95,
+                    metadata={
+                        "source": "knowledge_graph",
+                        "entity_id": tender.get("id"),
+                        "tender_id": tender.get("id"),
+                    },
+                    entity_type="Tender",
+                    relationships=[
+                        {"type": "HAS_REQUIREMENT", "target": summary}
+                        for summary in requirement_summaries[:5]
+                    ],
                 )
+            )
 
         return results
 
@@ -841,9 +842,9 @@ class GraphRetriever:
         END AS keywords
         MATCH (p:Project)
         WHERE any(kw IN keywords WHERE
-               toLower(p.name) CONTAINS kw
-               OR toLower(p.description) CONTAINS kw
-               OR toLower(p.category) CONTAINS kw)
+               toLower(coalesce(p.name, "")) CONTAINS kw
+               OR toLower(coalesce(p.description, "")) CONTAINS kw
+               OR toLower(coalesce(p.category, "")) CONTAINS kw)
         OPTIONAL MATCH (p)-[:FOR_CLIENT]->(c:Client)
         OPTIONAL MATCH (p)-[:HAS_CATEGORY]->(cat:Category)
         OPTIONAL MATCH (t:TeamMember)-[r:DELIVERED]->(p)
@@ -855,56 +856,54 @@ class GraphRetriever:
         """
 
         results: list[GraphSearchResult] = []
-        async with self._driver.session() as session:
-            cursor = await session.run(cypher, parameters_={"query": query, "top_k": top_k})
-            records = await cursor.data()
+        records = await self._run_cypher(cypher, {"query": query, "top_k": top_k})
 
-            for record in records:
-                project = record["p"]
-                client = record.get("c")
-                team = record.get("team", [])
-                certs = record.get("certifications", [])
+        for record in records:
+            project = record["p"]
+            client = record.get("c")
+            team = record.get("team", [])
+            certs = record.get("certifications", [])
 
-                client_name = client.get('name', self._msgs.na) if client else self._msgs.na
-                text_parts = [
-                    f"Project: {project.get('name', self._msgs.unknown)}",
-                    f"{self._msgs.label_description}: {project.get('description', self._msgs.na)}",
-                    f"{self._msgs.label_category}: {project.get('category', self._msgs.na)}",
-                    f"{self._msgs.label_client}: {client_name}",
-                    f"{self._msgs.label_year}: {project.get('year', self._msgs.na)}",
-                ]
+            client_name = client.get('name', self._msgs.na) if client else self._msgs.na
+            text_parts = [
+                f"Project: {project.get('name', self._msgs.unknown)}",
+                f"{self._msgs.label_description}: {project.get('description', self._msgs.na)}",
+                f"{self._msgs.label_category}: {project.get('category', self._msgs.na)}",
+                f"{self._msgs.label_client}: {client_name}",
+                f"{self._msgs.label_year}: {project.get('year', self._msgs.na)}",
+            ]
 
-                if team:
-                    team_str = ", ".join(
-                        f"{m['name']} ({m.get('role', self._msgs.na)})"
-                        for m in team
-                        if m.get("name")
-                    )
-                    text_parts.append(f"{self._msgs.label_team}: {team_str}")
-
-                if certs:
-                    certs_list = ", ".join(c for c in certs if c)
-                    text_parts.append(f"{self._msgs.label_certifications}: {certs_list}")
-
-                relationships = [
-                    {"type": "FOR_CLIENT", "target": client.get("name") if client else None},
-                    *[
-                        {"type": "DELIVERED_BY", "target": m["name"], "role": m.get("role")}
-                        for m in team
-                        if m.get("name")
-                    ],
-                    *[{"type": "REQUIRES_CERT", "target": c} for c in certs if c],
-                ]
-
-                results.append(
-                    GraphSearchResult(
-                        text="\n".join(text_parts),
-                        score=1.0,  # Exact match from graph
-                        metadata={"source": "knowledge_graph", "entity_id": project.get("id")},
-                        entity_type="Project",
-                        relationships=[r for r in relationships if r.get("target")],
-                    )
+            if team:
+                team_str = ", ".join(
+                    f"{m['name']} ({m.get('role', self._msgs.na)})"
+                    for m in team
+                    if m.get("name")
                 )
+                text_parts.append(f"{self._msgs.label_team}: {team_str}")
+
+            if certs:
+                certs_list = ", ".join(c for c in certs if c)
+                text_parts.append(f"{self._msgs.label_certifications}: {certs_list}")
+
+            relationships = [
+                {"type": "FOR_CLIENT", "target": client.get("name") if client else None},
+                *[
+                    {"type": "DELIVERED_BY", "target": m["name"], "role": m.get("role")}
+                    for m in team
+                    if m.get("name")
+                ],
+                *[{"type": "REQUIRES_CERT", "target": c} for c in certs if c],
+            ]
+
+            results.append(
+                GraphSearchResult(
+                    text="\n".join(text_parts),
+                    score=1.0,  # Exact match from graph
+                    metadata={"source": "knowledge_graph", "entity_id": project.get("id")},
+                    entity_type="Project",
+                    relationships=[r for r in relationships if r.get("target")],
+                )
+            )
 
         return results
 
@@ -922,10 +921,10 @@ class GraphRetriever:
             ELSE raw_keywords
         END AS keywords
         MATCH (t:TeamMember)
-        WHERE any(kw IN $keywords WHERE
-               toLower(t.name) CONTAINS kw
-               OR toLower(t.title) CONTAINS kw
-               OR ANY(skill IN t.skills WHERE toLower(skill) CONTAINS kw))
+        WHERE any(kw IN keywords WHERE
+               toLower(coalesce(t.name, "")) CONTAINS kw
+               OR toLower(coalesce(t.title, "")) CONTAINS kw
+               OR ANY(skill IN coalesce(t.skills, []) WHERE toLower(coalesce(skill, "")) CONTAINS kw))
         OPTIONAL MATCH (t)-[:HOLDS]->(cert:Certification)
         OPTIONAL MATCH (t)-[r:DELIVERED]->(p:Project)
         RETURN t,
@@ -935,52 +934,50 @@ class GraphRetriever:
         """
 
         results: list[GraphSearchResult] = []
-        async with self._driver.session() as session:
-            cursor = await session.run(cypher, parameters_={"query": query, "top_k": top_k})
-            records = await cursor.data()
+        records = await self._run_cypher(cypher, {"query": query, "top_k": top_k})
 
-            for record in records:
-                member = record["t"]
-                certs = record.get("certifications", [])
-                projects = record.get("projects", [])
+        for record in records:
+            member = record["t"]
+            certs = record.get("certifications", [])
+            projects = record.get("projects", [])
 
-                text_parts = [
-                    f"{self._msgs.label_team_member}: {member.get('name', self._msgs.unknown)}",
-                    f"{self._msgs.label_title}: {member.get('title', self._msgs.na)}",
-                ]
-                exp_val = member.get('years_experience', self._msgs.na)
-                text_parts.append(f"{self._msgs.label_experience}: {exp_val} years")
+            text_parts = [
+                f"{self._msgs.label_team_member}: {member.get('name', self._msgs.unknown)}",
+                f"{self._msgs.label_title}: {member.get('title', self._msgs.na)}",
+            ]
+            exp_val = member.get('years_experience', self._msgs.na)
+            text_parts.append(f"{self._msgs.label_experience}: {exp_val} years")
 
-                if certs:
-                    certs_list = ", ".join(c for c in certs if c)
-                    text_parts.append(f"{self._msgs.label_certifications}: {certs_list}")
+            if certs:
+                certs_list = ", ".join(c for c in certs if c)
+                text_parts.append(f"{self._msgs.label_certifications}: {certs_list}")
 
-                if projects:
-                    proj_str = ", ".join(
-                        f"{p['name']} ({p.get('role', self._msgs.na)})"
-                        for p in projects
-                        if p.get("name")
-                    )
-                    text_parts.append(f"{self._msgs.label_projects}: {proj_str}")
-
-                relationships = [
-                    *[{"type": "HOLDS_CERT", "target": c} for c in certs if c],
-                    *[
-                        {"type": "DELIVERED_PROJECT", "target": p["name"], "role": p.get("role")}
-                        for p in projects
-                        if p.get("name")
-                    ],
-                ]
-
-                results.append(
-                    GraphSearchResult(
-                        text="\n".join(text_parts),
-                        score=0.9,
-                        metadata={"source": "knowledge_graph", "entity_id": member.get("id")},
-                        entity_type="TeamMember",
-                        relationships=[r for r in relationships if r.get("target")],
-                    )
+            if projects:
+                proj_str = ", ".join(
+                    f"{p['name']} ({p.get('role', self._msgs.na)})"
+                    for p in projects
+                    if p.get("name")
                 )
+                text_parts.append(f"{self._msgs.label_projects}: {proj_str}")
+
+            relationships = [
+                *[{"type": "HOLDS_CERT", "target": c} for c in certs if c],
+                *[
+                    {"type": "DELIVERED_PROJECT", "target": p["name"], "role": p.get("role")}
+                    for p in projects
+                    if p.get("name")
+                ],
+            ]
+
+            results.append(
+                GraphSearchResult(
+                    text="\n".join(text_parts),
+                    score=0.9,
+                    metadata={"source": "knowledge_graph", "entity_id": member.get("id")},
+                    entity_type="TeamMember",
+                    relationships=[r for r in relationships if r.get("target")],
+                )
+            )
 
         return results
 
@@ -1002,8 +999,8 @@ class GraphRetriever:
         MATCH (r:Requirement)
         OPTIONAL MATCH (t:Tender)-[:HAS_REQUIREMENT]->(r)
         WHERE any(kw IN $keywords WHERE
-               toLower(r.text) CONTAINS kw
-               OR toLower(r.category) CONTAINS kw)
+               toLower(coalesce(r.text, "")) CONTAINS kw
+               OR toLower(coalesce(r.category, "")) CONTAINS kw)
           AND (
             $tender_id IS NULL
             OR coalesce(toString(r.tender_id), toString(t.id), "") = $tender_id
@@ -1013,28 +1010,26 @@ class GraphRetriever:
         """
 
         results: list[GraphSearchResult] = []
-        async with self._driver.session() as session:
-            cursor = await session.run(
-                cypher,
-                parameters_={
-                    "keywords": keywords,
-                    "limit": top_k,
-                    "tender_id": tender_id_filter,
-                },
-            )
-            records = await cursor.data()
+        records = await self._run_cypher(
+            cypher,
+            {
+                "keywords": keywords,
+                "limit": top_k,
+                "tender_id": tender_id_filter,
+            },
+        )
 
-            for record in records:
-                req = record["r"]
-                tender = record.get("t")
-                result = self._build_requirement_result(
-                    req,
-                    tender=tender,
-                    ontology_domains=ontology_domains,
-                )
-                if result:
-                    result.score += min(self._keyword_overlap(result.text, keywords), 6) * 0.03
-                    results.append(result)
+        for record in records:
+            req = record["r"]
+            tender = record.get("t")
+            result = self._build_requirement_result(
+                req,
+                tender=tender,
+                ontology_domains=ontology_domains,
+            )
+            if result:
+                result.score += min(self._keyword_overlap(result.text, keywords), 6) * 0.03
+                results.append(result)
 
         results.sort(key=lambda item: item.score, reverse=True)
         return results[:top_k]

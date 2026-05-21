@@ -746,18 +746,22 @@ def test_graph_retriever_search_uses_parameter_dicts_for_neo4j_queries() -> None
         async def __aexit__(self, exc_type, exc, tb):
             return False
 
-        async def run(self, statement, parameters_=None, **kwargs):
+        async def run(self, statement, parameters=None, **kwargs):
             self.run_calls.append(
                 {
                     "statement": statement,
-                    "parameters_": parameters_,
+                    "parameters": parameters,
                     "kwargs": kwargs,
                 }
             )
+            if "parameters_" in kwargs:
+                raise AssertionError("session.run() must not receive parameters_")
             if kwargs:
                 raise AssertionError(f"Unexpected Neo4j kwargs: {kwargs}")
-            if parameters_ is None:
-                raise AssertionError("Cypher parameters must be passed through parameters_.")
+            if parameters is None:
+                raise AssertionError(
+                    "Cypher parameters must be passed as the session.run parameters dict."
+                )
             return _FakeCursor(self.records)
 
     class _FakeDriver:
@@ -802,9 +806,9 @@ def test_graph_retriever_search_uses_parameter_dicts_for_neo4j_queries() -> None
     results = asyncio.run(retriever.search("sanita", top_k=4))
 
     assert len(results) == 2
-    assert project_session.run_calls[0]["parameters_"] == {"query": "sanita", "top_k": 4}
+    assert project_session.run_calls[0]["parameters"] == {"query": "sanita", "top_k": 4}
     assert project_session.run_calls[0]["kwargs"] == {}
-    assert member_session.run_calls[0]["parameters_"] == {"query": "sanita", "top_k": 4}
+    assert member_session.run_calls[0]["parameters"] == {"query": "sanita", "top_k": 4}
     assert member_session.run_calls[0]["kwargs"] == {}
     assert results[0].entity_type == "Project"
     assert "Sanita Digitale" in results[0].text
