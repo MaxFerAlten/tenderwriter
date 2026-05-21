@@ -7,6 +7,8 @@ projects, team members, certifications, and their relationships.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -77,6 +79,7 @@ class GraphRetriever:
             "CREATE CONSTRAINT IF NOT EXISTS FOR (cert:Certification) REQUIRE cert.name IS UNIQUE",
             "CREATE CONSTRAINT IF NOT EXISTS FOR (req:Requirement) REQUIRE req.id IS UNIQUE",
             "CREATE CONSTRAINT IF NOT EXISTS FOR (chunk:EvidenceChunk) REQUIRE chunk.id IS UNIQUE",
+            "CREATE CONSTRAINT IF NOT EXISTS FOR (g:GraphifyConcept) REQUIRE g.id IS UNIQUE",
             (
                 "CREATE CONSTRAINT IF NOT EXISTS FOR (ev:RequirementEvent) "
                 "REQUIRE ev.external_event_id IS UNIQUE"
@@ -93,6 +96,7 @@ class GraphRetriever:
             "CREATE INDEX IF NOT EXISTS FOR (chunk:EvidenceChunk) ON (chunk.ontology_domain)",
             "CREATE INDEX IF NOT EXISTS FOR (chunk:EvidenceChunk) ON (chunk.tender_id)",
             "CREATE INDEX IF NOT EXISTS FOR (chunk:EvidenceChunk) ON (chunk.page_number)",
+            "CREATE INDEX IF NOT EXISTS FOR (g:GraphifyConcept) ON (g.tender_id)",
             "CREATE INDEX IF NOT EXISTS FOR (ev:RequirementEvent) ON (ev.occurred_at)",
             "CREATE INDEX IF NOT EXISTS FOR (ev:RequirementEvent) ON (ev.event_type)",
         ]
@@ -328,6 +332,77 @@ class GraphRetriever:
                 ontology_version=ontology_payload.get("ontology_version"),
                 mapping_confidence=ontology_payload.get("mapping_confidence"),
             )
+
+    async def upsert_graphify_relation(self, relation: Mapping) -> None:
+        """Upsert a Graphify-derived relation as auditable Neo4j enrichment."""
+        source_id = str(relation["source_id"])
+        target_id = str(relation["target_id"])
+        relation_type = str(relation["relation_type"])
+        uid_seed = "::".join(
+            [
+                str(relation.get("tender_id") or ""),
+                str(relation.get("document_id") or ""),
+                source_id,
+                target_id,
+                relation_type,
+                str(relation.get("source_file") or ""),
+                str(relation.get("source_location") or ""),
+            ]
+        )
+        relation_uid = hashlib.sha256(uid_seed.encode("utf-8")).hexdigest()[:32]
+
+        query = """
+        MERGE (s:GraphifyConcept {id: $source_id})
+        SET s.label = $source_label,
+            s.tender_id = $tender_id,
+            s.document_id = $document_id,
+            s.source_document_ref = $source_document_ref,
+            s.source_file = $source_file,
+            s.source_location = $source_location
+        MERGE (t:GraphifyConcept {id: $target_id})
+        SET t.label = $target_label,
+            t.tender_id = $tender_id,
+            t.document_id = $document_id,
+            t.source_document_ref = $source_document_ref,
+            t.source_file = $source_file,
+            t.source_location = $source_location
+        MERGE (s)-[r:GRAPHIFY_RELATION {relation_uid: $relation_uid}]->(t)
+        SET r.relation_type = $relation_type,
+            r.confidence = $confidence,
+            r.confidence_score = $confidence_score,
+            r.review_state = $review_state,
+            r.active_for_retrieval = $active_for_retrieval,
+            r.source_file = $source_file,
+            r.source_location = $source_location,
+            r.metadata_json = $metadata_json
+        """
+
+        parameters = {
+            "relation_uid": relation_uid,
+            "tender_id": str(relation.get("tender_id")) if relation.get("tender_id") else None,
+            "document_id": relation.get("document_id"),
+            "source_document_ref": relation.get("source_document_ref"),
+            "source_id": source_id,
+            "target_id": target_id,
+            "source_label": relation.get("source_label"),
+            "target_label": relation.get("target_label"),
+            "relation_type": relation_type,
+            "confidence": relation.get("confidence"),
+            "confidence_score": relation.get("confidence_score"),
+            "review_state": relation.get("review_state"),
+            "active_for_retrieval": bool(relation.get("active_for_retrieval")),
+            "source_file": relation.get("source_file"),
+            "source_location": relation.get("source_location"),
+            "metadata_json": json.dumps(
+                relation.get("metadata") or {},
+                ensure_ascii=False,
+                sort_keys=True,
+                default=str,
+            ),
+        }
+
+        async with self._driver.session() as session:
+            await session.run(query, parameters)
 
     async def update_requirement_snapshot(
         self,
