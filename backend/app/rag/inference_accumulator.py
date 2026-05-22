@@ -204,3 +204,26 @@ class TenderInferenceAccumulator:
 
     def is_ready_for_generation(self, min_coverage: float = 0.85) -> bool:
         return self.coverage_score() >= min_coverage and not self.critical_missing()
+
+    def coverage_payload(self) -> dict[str, Any]:
+        return {
+            "score": self.coverage_score(),
+            "facets": [
+                {
+                    "key": facet.key,
+                    "label": facet.label,
+                    "status": facet.status.value,
+                    "required": facet.required,
+                    "confidence": facet.confidence,
+                    "evidence_count": len(facet.evidence_ids),
+                    "fact_count": len(facet.fact_keys),
+                    "relation_count": len(facet.relation_ids),
+                    "missing_reason": facet.missing_reason,
+                }
+                for facet in self.facets.values()
+            ],
+            "missing_required_facets": [
+                facet.key for facet in self.missing_required_facets()
+            ],
+            "contradictions": list(self.contradictions),
+        }

@@ -7,6 +7,7 @@ projects, team members, certifications, and their relationships.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -565,6 +566,10 @@ class GraphRetriever:
                 query, top_k, filters, active_profiles=active_profiles
             )
             results.extend(evidence_results)
+            graphify_results = await self._search_graphify_relations(
+                query, top_k, filters, active_profiles=active_profiles
+            )
+            results.extend(graphify_results)
 
         if tender_id_filter is not None:
             tender_results = await self._search_tenders(query, top_k, filters)
@@ -825,6 +830,174 @@ class GraphRetriever:
             entity_type="EvidenceChunk",
             relationships=[],
         )
+
+    async def _search_graphify_relations(
+        self,
+        query: str,
+        top_k: int,
+        filters: dict | None,
+        active_profiles: tuple[ProcedureProfile, ...] = (),
+    ) -> list[GraphSearchResult]:
+        """Search Graphify-derived relation nodes imported into Neo4j."""
+
+        if self._driver is None:
+            return []
+
+        tender_id_filter = self._extract_tender_id_filter(filters)
+        ontology_domains = self._ontology_filter_domains(filters)
+        keywords = self._query_keywords(
+            query,
+            ontology_domains,
+            active_profiles=active_profiles,
+        )
+        cypher = """
+        MATCH (s:GraphifyConcept)-[r:GRAPHIFY_RELATION]->(t:GraphifyConcept)
+        WHERE coalesce(r.active_for_retrieval, true) = true
+          AND (
+            $tender_id IS NULL
+            OR coalesce(toString(s.tender_id), toString(t.tender_id), "") = $tender_id
+          )
+          AND any(kw IN $keywords WHERE
+               toLower(coalesce(s.label, "")) CONTAINS kw
+               OR toLower(coalesce(t.label, "")) CONTAINS kw
+               OR toLower(coalesce(r.relation_type, "")) CONTAINS kw
+               OR toLower(coalesce(r.metadata_json, "")) CONTAINS kw)
+        RETURN s, r, t
+        LIMIT $limit
+        """
+        records = await self._run_cypher(
+            cypher,
+            {
+                "keywords": keywords,
+                "limit": max(top_k * 2, top_k),
+                "tender_id": tender_id_filter,
+            },
+        )
+
+        results: list[GraphSearchResult] = []
+        for record in records:
+            result = self._build_graphify_relation_result(
+                record.get("s"),
+                record.get("r"),
+                record.get("t"),
+            )
+            if result:
+                result.score += min(self._keyword_overlap(result.text, keywords), 6) * 0.03
+                results.append(result)
+
+        results.sort(key=lambda item: item.score, reverse=True)
+        return results[:top_k]
+
+    def _build_graphify_relation_result(
+        self,
+        source: Mapping | None,
+        relation: Mapping | None,
+        target: Mapping | None,
+    ) -> GraphSearchResult | None:
+        if not source or not relation or not target:
+            return None
+
+        source_label = str(source.get("label") or source.get("id") or "").strip()
+        target_label = str(target.get("label") or target.get("id") or "").strip()
+        relation_type = str(relation.get("relation_type") or "RELATED_TO").strip()
+        if not source_label or not target_label:
+            return None
+
+        metadata_json = self._parse_graphify_metadata(relation.get("metadata_json"))
+        confidence_score = self._as_float(relation.get("confidence_score"), default=0.75)
+        tender_id = source.get("tender_id") or target.get("tender_id")
+        document_id = source.get("document_id") or target.get("document_id")
+        source_document_ref = (
+            source.get("source_document_ref") or target.get("source_document_ref")
+        )
+        metadata = {
+            **metadata_json,
+            "source": "knowledge_graph",
+            "entity_type": "GraphifyRelation",
+            "entity_id": relation.get("relation_uid"),
+            "relation_uid": relation.get("relation_uid"),
+            "source_id": source.get("id"),
+            "target_id": target.get("id"),
+            "source_node": source_label,
+            "target_node": target_label,
+            "relation_type": relation_type,
+            "confidence": relation.get("confidence"),
+            "confidence_score": confidence_score,
+            "review_state": relation.get("review_state"),
+            "active_for_retrieval": bool(relation.get("active_for_retrieval", True)),
+            "tender_id": tender_id,
+            "document_id": document_id,
+            "source_document_ref": source_document_ref,
+            "source_file": source.get("source_file"),
+            "source_location": source.get("source_location")
+            or metadata_json.get("source_location"),
+            "coverage_slot": self._graphify_relation_coverage_slot(
+                source_label,
+                relation_type,
+                target_label,
+            ),
+            "has_provenance": bool(source_document_ref or source.get("source_file")),
+        }
+        text = (
+            f"Graphify relation: {source_label} --{relation_type}--> {target_label}\n"
+            f"Confidence: {relation.get('confidence') or confidence_score}"
+        )
+        if source_document_ref:
+            text = f"{text}\nSource: {source_document_ref}"
+
+        return GraphSearchResult(
+            text=text,
+            score=0.75 + min(confidence_score, 1.0) * 0.2,
+            metadata=metadata,
+            entity_type="GraphifyRelation",
+            relationships=[
+                {
+                    "type": relation_type,
+                    "source": source_label,
+                    "target": target_label,
+                }
+            ],
+        )
+
+    @staticmethod
+    def _parse_graphify_metadata(value) -> dict:
+        if isinstance(value, Mapping):
+            return dict(value)
+        if not value:
+            return {}
+        try:
+            loaded = json.loads(str(value))
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return {}
+        return dict(loaded) if isinstance(loaded, Mapping) else {}
+
+    @staticmethod
+    def _as_float(value, *, default: float = 0.0) -> float:
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return default
+
+    @staticmethod
+    def _graphify_relation_coverage_slot(
+        source_label: str,
+        relation_type: str,
+        target_label: str,
+    ) -> str:
+        text = f"{source_label} {relation_type} {target_label}".casefold()
+        if any(term in text for term in ("sla", "penal", "service level")):
+            return "sla_penalties"
+        if any(term in text for term in ("cert", "iso", "qualificazione")):
+            return "certifications"
+        if any(term in text for term in ("document", "dgue", "garanzia", "cauzione")):
+            return "documents"
+        if any(term in text for term in ("import", "canone", "massimale", "euro")):
+            return "amounts"
+        if any(term in text for term in ("durata", "mesi", "giorni")):
+            return "duration"
+        if any(term in text for term in ("scaden", "termine", "deadline")):
+            return "deadlines"
+        return "requirements"
 
     async def _search_tenders(
         self,

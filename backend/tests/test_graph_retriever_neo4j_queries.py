@@ -131,3 +131,55 @@ def test_tender_project_member_and_requirement_paths_use_session_parameter_dicts
     assert member_session.run_calls[0]["parameters"] == {"query": "architect", "top_k": 4}
     assert requirement_session.run_calls[0]["parameters"]["tender_id"] == "42"
     assert "any(kw IN keywords" in member_session.run_calls[0]["statement"]
+
+
+def test_graphify_relation_search_returns_accumulator_ready_metadata():
+    session = _FakeSession(
+        [
+            {
+                "s": {
+                    "id": "sla",
+                    "label": "SLA mensile 99,5%",
+                    "tender_id": "42",
+                    "document_id": 7,
+                    "source_document_ref": "capitolato.pdf",
+                    "source_file": "capitolato.md",
+                    "source_location": "L10",
+                },
+                "r": {
+                    "relation_uid": "rel-sla-penali",
+                    "relation_type": "IMPACTS",
+                    "confidence": "EXTRACTED",
+                    "confidence_score": 0.96,
+                    "review_state": "accepted",
+                    "active_for_retrieval": True,
+                    "metadata_json": '{"source_location": "L10-L20"}',
+                },
+                "t": {
+                    "id": "penali",
+                    "label": "Penali contrattuali 2%",
+                    "tender_id": "42",
+                },
+            }
+        ]
+    )
+    retriever = GraphRetriever()
+    retriever._driver = _FakeDriver([session])
+
+    results = asyncio.run(
+        retriever._search_graphify_relations(
+            "SLA penali",
+            top_k=5,
+            filters={"tender_id": "42"},
+        )
+    )
+
+    assert results[0].entity_type == "GraphifyRelation"
+    assert "SLA mensile" in results[0].text
+    assert "Penali contrattuali" in results[0].text
+    assert results[0].metadata["coverage_slot"] == "sla_penalties"
+    assert results[0].metadata["relation_uid"] == "rel-sla-penali"
+    assert results[0].metadata["source_node"] == "SLA mensile 99,5%"
+    assert results[0].metadata["target_node"] == "Penali contrattuali 2%"
+    assert session.run_calls[0]["parameters"]["tender_id"] == "42"
+    assert "GRAPHIFY_RELATION" in session.run_calls[0]["statement"]

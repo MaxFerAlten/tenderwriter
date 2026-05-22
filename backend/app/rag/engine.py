@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
 from enum import Enum
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -31,6 +32,7 @@ from app.rag.generator import GenerationResult, Generator
 from app.rag.graph_retriever import GraphRetriever
 from app.rag.inference_accumulator import (
     AccumulatedEvidence,
+    AccumulatedRelation,
     EvidenceSource,
     TenderInferenceAccumulator,
 )
@@ -276,6 +278,7 @@ class RAGResponse:
     anonymized: bool = False
     coverage: dict[str, Any] | None = None
     trace_id: int | None = None
+    accumulator: TenderInferenceAccumulator | None = None
 
 
 @dataclass(frozen=True)
@@ -294,6 +297,8 @@ class RetrievedContext:
 
     context: str
     sources: list[dict]
+    coverage: dict[str, Any] | None = None
+    accumulator: TenderInferenceAccumulator | None = None
 
 
 class HybridRAGEngine:
@@ -614,6 +619,12 @@ class HybridRAGEngine:
             graph_results=graph_results,
             top_k=fusion_top_k,
         )
+        fused = self._ensure_graph_candidate_in_fused(
+            fused,
+            graph_results=graph_results,
+            retriever_selection=retriever_selection,
+            top_k=fusion_top_k,
+        )
 
         reranked = []
         if fused:
@@ -732,36 +743,51 @@ class HybridRAGEngine:
                 sources,
                 fact_sheet=fact_sheet,
             )
+            context, accumulator, coverage = self._apply_accumulator_context(
+                rag_query,
+                context,
+                sources,
+            )
             return RetrievedContext(
-                context=self._with_accumulator_context(rag_query, context, sources),
+                context=context,
                 sources=sources,
+                coverage=coverage,
+                accumulator=accumulator,
             )
 
         context = self._build_context_with_doc_tags(context_texts, sources)
+        context, accumulator, coverage = self._apply_accumulator_context(
+            rag_query,
+            context,
+            sources,
+        )
         return RetrievedContext(
-            context=self._with_accumulator_context(rag_query, context, sources),
+            context=context,
             sources=sources,
+            coverage=coverage,
+            accumulator=accumulator,
         )
 
-    def _with_accumulator_context(
+    def _apply_accumulator_context(
         self,
         rag_query: RAGQuery,
         context: str,
         sources: list[dict],
-    ) -> str:
+    ) -> tuple[str, TenderInferenceAccumulator | None, dict[str, Any] | None]:
         if not settings.rag_inference_accumulator_enabled:
-            return context
+            return context, None, None
 
         accumulator = self._build_accumulator_from_sources(rag_query, sources)
         accumulator_context = InferenceContextBuilder().build(accumulator)
+        coverage = accumulator.coverage_payload()
         if not accumulator_context:
-            return context
+            return context, accumulator, coverage
 
         for source in sources:
             source["metadata"] = {**source.get("metadata", {}), "accumulator": True}
         if not context:
-            return accumulator_context
-        return f"{accumulator_context}\n\n{context}"
+            return accumulator_context, accumulator, coverage
+        return f"{accumulator_context}\n\n{context}", accumulator, coverage
 
     def _source_to_accumulated_evidence(
         self,
@@ -802,6 +828,66 @@ class HybridRAGEngine:
             metadata=metadata,
         )
 
+    def _source_to_accumulated_relation(
+        self,
+        source: dict[str, Any],
+        *,
+        facet_key: str,
+        evidence_id: str,
+    ) -> AccumulatedRelation | None:
+        metadata = dict(source.get("metadata") or {})
+        retriever_sources = {str(item) for item in source.get("retriever_sources") or []}
+        entity_type = str(metadata.get("entity_type") or "")
+        if "graph" not in retriever_sources and entity_type != "GraphifyRelation":
+            return None
+
+        source_node = (
+            metadata.get("source_node")
+            or metadata.get("source_label")
+            or metadata.get("source_id")
+        )
+        target_node = (
+            metadata.get("target_node")
+            or metadata.get("target_label")
+            or metadata.get("target_id")
+        )
+        relation_type = metadata.get("relation_type") or metadata.get("relationship_type")
+        if not source_node or not target_node or not relation_type:
+            return None
+
+        relation_id = str(
+            metadata.get("relation_uid")
+            or metadata.get("relationship_id")
+            or metadata.get("entity_id")
+            or f"{source_node}:{relation_type}:{target_node}"
+        )
+        try:
+            confidence = float(
+                metadata.get("confidence_score")
+                or metadata.get("confidence")
+                or source.get("score")
+                or 0.0
+            )
+        except (TypeError, ValueError):
+            confidence = 0.0
+
+        raw_path = metadata.get("path")
+        if isinstance(raw_path, list):
+            path = [str(item) for item in raw_path]
+        else:
+            path = [str(source_node), str(relation_type), str(target_node)]
+
+        return AccumulatedRelation(
+            relation_id=relation_id,
+            source_node=str(source_node),
+            target_node=str(target_node),
+            relation_type=str(relation_type),
+            confidence=confidence,
+            evidence_ids=[evidence_id],
+            path=path,
+            metadata={**metadata, "facet_key": facet_key},
+        )
+
     def _build_accumulator_from_sources(
         self,
         rag_query: RAGQuery,
@@ -834,6 +920,13 @@ class HybridRAGEngine:
                 fallback_index=index,
             )
             accumulator.add_evidence(facet_key, evidence)
+            relation = self._source_to_accumulated_relation(
+                source,
+                facet_key=facet_key,
+                evidence_id=evidence.evidence_id,
+            )
+            if relation:
+                accumulator.add_relation(facet_key, relation)
             for candidate in fact_registry.extract_candidates(evidence):
                 if candidate.facet_key in accumulator.facets:
                     accumulator.add_fact(candidate.to_accumulated_fact())
@@ -1110,6 +1203,42 @@ class HybridRAGEngine:
             return list(result.get("sources") or result.get("retriever_sources") or [])
         return []
 
+    def _ensure_graph_candidate_in_fused(
+        self,
+        fused: list[Any],
+        *,
+        graph_results: list[dict],
+        retriever_selection: dict[str, bool],
+        top_k: int,
+    ) -> list[Any]:
+        if not retriever_selection.get("graph") or not graph_results:
+            return fused
+        if any("graph" in self._result_retriever_sources(result) for result in fused):
+            return fused
+
+        best_graph = max(graph_results, key=lambda item: float(item.get("score") or 0.0))
+        graph_candidate = SimpleNamespace(
+            text=str(best_graph.get("text") or ""),
+            score=float(best_graph.get("score") or 0.0),
+            metadata=dict(best_graph.get("metadata") or {}),
+            sources=["graph"],
+            source_scores={"graph": float(best_graph.get("score") or 0.0)},
+        )
+        if len(fused) < top_k:
+            return [*fused, graph_candidate]
+
+        preserved = list(fused)
+        replace_index = next(
+            (
+                index
+                for index in range(len(preserved) - 1, -1, -1)
+                if "graph" not in self._result_retriever_sources(preserved[index])
+            ),
+            len(preserved) - 1,
+        )
+        preserved[replace_index] = graph_candidate
+        return preserved
+
     def _select_final_reranked_results(
         self,
         results: list[Any],
@@ -1179,6 +1308,8 @@ class HybridRAGEngine:
                 mode=rag_query.mode,
                 llm_route=None,
                 anonymized=False,
+                coverage=retrieved.coverage,
+                accumulator=retrieved.accumulator,
             )
 
         template, variables = self._resolve_template(rag_query, context)
@@ -1253,6 +1384,8 @@ class HybridRAGEngine:
                     generation_result=generation_result,
                     llm_route=llm_route,
                     anonymized=anonymized,
+                    coverage=retrieved.coverage,
+                    accumulator=retrieved.accumulator,
                 )
             raise
 
@@ -1358,6 +1491,8 @@ class HybridRAGEngine:
             generation_result=generation_result,
             llm_route=llm_route,
             anonymized=anonymized,
+            coverage=retrieved.coverage,
+            accumulator=retrieved.accumulator,
         )
 
     async def query_stream(self, rag_query: RAGQuery) -> AsyncIterator[str]:
