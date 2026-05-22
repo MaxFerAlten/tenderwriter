@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.models import (
     Document,
@@ -63,13 +63,6 @@ def _source_document_ref(document: Document) -> str | None:
         if value:
             return str(value)
     return None
-
-
-def _latest_run_from_loaded(document: Document) -> GraphfyEnrichmentRun | None:
-    runs = list(document.graphfy_enrichment_runs or [])
-    if not runs:
-        return None
-    return runs[0]
 
 
 def can_start_graphfy_run(
@@ -190,6 +183,41 @@ async def get_latest_run_for_document(
     return result.scalar_one_or_none()
 
 
+async def get_latest_runs_for_documents(
+    db: AsyncSession,
+    document_ids: Sequence[int],
+) -> dict[int, GraphfyEnrichmentRun]:
+    """Load the newest Graphfy enrichment run for each document."""
+
+    if not document_ids:
+        return {}
+
+    ranked_run_ids = (
+        select(
+            GraphfyEnrichmentRun.id.label("run_id"),
+            GraphfyEnrichmentRun.document_id.label("document_id"),
+            func.row_number()
+            .over(
+                partition_by=GraphfyEnrichmentRun.document_id,
+                order_by=(
+                    GraphfyEnrichmentRun.created_at.desc(),
+                    GraphfyEnrichmentRun.id.desc(),
+                ),
+            )
+            .label("run_rank"),
+        )
+        .where(GraphfyEnrichmentRun.document_id.in_(document_ids))
+        .subquery()
+    )
+
+    result = await db.execute(
+        select(GraphfyEnrichmentRun)
+        .join(ranked_run_ids, GraphfyEnrichmentRun.id == ranked_run_ids.c.run_id)
+        .where(ranked_run_ids.c.run_rank == 1)
+    )
+    return {run.document_id: run for run in result.scalars().all()}
+
+
 async def list_document_enrichment_rows(
     db: AsyncSession,
     *,
@@ -200,14 +228,19 @@ async def list_document_enrichment_rows(
     result = await db.execute(
         select(Document, Tender.title)
         .outerjoin(Tender, Document.tender_id == Tender.id)
-        .options(selectinload(Document.graphfy_enrichment_runs))
         .order_by(Document.created_at.desc(), Document.id.desc())
         .limit(limit)
     )
 
+    document_rows = result.all()
+    latest_by_document = await get_latest_runs_for_documents(
+        db,
+        [document.id for document, _tender_title in document_rows],
+    )
+
     return [
-        build_document_row(document, tender_title, _latest_run_from_loaded(document))
-        for document, tender_title in result.all()
+        build_document_row(document, tender_title, latest_by_document.get(document.id))
+        for document, tender_title in document_rows
     ]
 
 
@@ -222,13 +255,13 @@ async def create_graphfy_enrichment_run(
     result = await db.execute(
         select(Document)
         .where(Document.id == document_id)
-        .options(selectinload(Document.graphfy_enrichment_runs))
+        .with_for_update()
     )
     document = result.scalar_one_or_none()
     if document is None:
         raise GraphfyRunBlocked("Document not found.")
 
-    latest_run = _latest_run_from_loaded(document)
+    latest_run = await get_latest_run_for_document(db, document.id)
     can_start, blocked_reason = can_start_graphfy_run(
         document,
         latest_run=latest_run,
