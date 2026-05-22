@@ -47,9 +47,9 @@ class GraphifyGraph:
 
 @dataclass(frozen=True, slots=True)
 class GraphifyRelationPolicy:
-    active_inferred_threshold: float = 0.85
+    active_inferred_threshold: float = 0.92
     review_inferred_threshold: float = 0.65
-    allow_ambiguous_review: bool = True
+    allow_ambiguous_review: bool = False
 
 
 @dataclass(frozen=True, slots=True)

@@ -79,7 +79,11 @@ def test_map_graphify_link_keeps_only_useful_relations(tmp_path: Path) -> None:
     )
     graph = load_graphify_graph(graph_path)
 
-    mapped = map_graphify_link(graph.links[0], graph.nodes, GraphifyRelationPolicy())
+    mapped = map_graphify_link(
+        graph.links[0],
+        graph.nodes,
+        GraphifyRelationPolicy(active_inferred_threshold=0.85, allow_ambiguous_review=True),
+    )
 
     assert mapped is not None
     assert mapped.relation_type == "IMPACTS"
@@ -113,7 +117,11 @@ def test_map_graphify_link_routes_ambiguous_to_review(tmp_path: Path) -> None:
     )
     graph = load_graphify_graph(graph_path)
 
-    mapped = map_graphify_link(graph.links[0], graph.nodes, GraphifyRelationPolicy())
+    mapped = map_graphify_link(
+        graph.links[0],
+        graph.nodes,
+        GraphifyRelationPolicy(active_inferred_threshold=0.85, allow_ambiguous_review=True),
+    )
 
     assert mapped is not None
     assert mapped.review_state == "review"
