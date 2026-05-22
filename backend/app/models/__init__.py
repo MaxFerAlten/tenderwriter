@@ -65,6 +65,17 @@ class IngestionStatus(str, enum.Enum):
     FAILED = "failed"
 
 
+class GraphfyEnrichmentStatus(str, enum.Enum):
+    QUEUED = "queued"
+    PREPARING_CORPUS = "preparing_corpus"
+    RUNNING_GRAPHFY = "running_graphfy"
+    UPLOADING_MINIO = "uploading_minio"
+    IMPORTING_NEO4J = "importing_neo4j"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
 class ChatRoomStatus(str, enum.Enum):
     PROVISIONED = "provisioned"
     OPEN = "open"
@@ -339,6 +350,11 @@ class Tender(Base):
         back_populates="tender",
         cascade="all, delete",
         foreign_keys="Document.tender_id",
+    )
+    graphfy_enrichment_runs = relationship(
+        "GraphfyEnrichmentRun",
+        back_populates="tender",
+        cascade="all, delete-orphan",
     )
 
 
@@ -690,6 +706,63 @@ class Document(Base):
         "Tender",
         back_populates="documents",
         foreign_keys=[tender_id],
+    )
+    graphfy_enrichment_runs = relationship(
+        "GraphfyEnrichmentRun",
+        back_populates="document",
+        cascade="all, delete-orphan",
+        order_by="desc(GraphfyEnrichmentRun.created_at)",
+    )
+
+
+class GraphfyEnrichmentRun(Base):
+    __tablename__ = "graphfy_enrichment_runs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    tender_id = Column(
+        Integer,
+        ForeignKey("tenders.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    document_id = Column(
+        Integer,
+        ForeignKey("documents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    status = Column(
+        Enum(
+            GraphfyEnrichmentStatus,
+            values_callable=lambda statuses: [status.value for status in statuses],
+        ),
+        default=GraphfyEnrichmentStatus.QUEUED,
+        nullable=False,
+        index=True,
+    )
+    stage = Column(String(64), nullable=False, default=GraphfyEnrichmentStatus.QUEUED.value)
+    progress = Column(Float, nullable=False, default=0.0)
+    minio_bucket = Column(String(255), nullable=True)
+    minio_object_name = Column(String(1000), nullable=True)
+    graph_json_sha256 = Column(String(64), nullable=True)
+    relations_imported = Column(Integer, nullable=False, default=0)
+    error_message = Column(Text, nullable=True)
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    metadata_json = Column(JSONB, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+    tender = relationship("Tender", back_populates="graphfy_enrichment_runs")
+    document = relationship("Document", back_populates="graphfy_enrichment_runs")
+    creator = relationship("User", foreign_keys=[created_by])
+
+    __table_args__ = (
+        CheckConstraint(
+            "progress >= 0 AND progress <= 100",
+            name="ck_graphfy_enrichment_runs_progress_range",
+        ),
     )
 
 
