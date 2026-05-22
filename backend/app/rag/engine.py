@@ -778,16 +778,17 @@ class HybridRAGEngine:
             return context, None, None
 
         accumulator = self._build_accumulator_from_sources(rag_query, sources)
-        accumulator_context = InferenceContextBuilder().build(accumulator)
+        prompt_context = InferenceContextBuilder().build_for_prompt(accumulator)
         coverage = accumulator.coverage_payload()
-        if not accumulator_context:
-            return context, accumulator, coverage
 
         for source in sources:
             source["metadata"] = {**source.get("metadata", {}), "accumulator": True}
+
+        if not prompt_context:
+            return context, accumulator, coverage
         if not context:
-            return accumulator_context, accumulator, coverage
-        return f"{accumulator_context}\n\n{context}", accumulator, coverage
+            return prompt_context, accumulator, coverage
+        return f"{context}\n\n{prompt_context}", accumulator, coverage
 
     def _source_to_accumulated_evidence(
         self,
@@ -926,7 +927,15 @@ class HybridRAGEngine:
                 evidence_id=evidence.evidence_id,
             )
             if relation:
-                accumulator.add_relation(facet_key, relation)
+                metadata = source.get("metadata") or {}
+                is_graphify = str(metadata.get("entity_type") or "") == "GraphifyRelation"
+                review_state = str(metadata.get("review_state") or "active")
+                graphify_blocked = is_graphify and (
+                    review_state != "active"
+                    or relation.confidence < settings.rag_graphify_min_active_confidence
+                )
+                if not graphify_blocked:
+                    accumulator.add_relation(facet_key, relation)
             for candidate in fact_registry.extract_candidates(evidence):
                 if candidate.facet_key in accumulator.facets:
                     accumulator.add_fact(candidate.to_accumulated_fact())

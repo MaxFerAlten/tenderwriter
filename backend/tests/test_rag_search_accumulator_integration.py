@@ -61,5 +61,8 @@ class RagSearchAccumulatorIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 )
             )
 
-        assert "COVERAGE_START" in retrieved.context
+        # build_for_prompt does not inject COVERAGE_START into the LLM context
+        # (coverage is trace-only); verify the accumulator object and source
+        # marking are still wired up correctly.
+        assert retrieved.accumulator is not None
         assert any(source["metadata"].get("accumulator") for source in retrieved.sources)
