@@ -329,6 +329,73 @@ class GraphRetriever:
                 mapping_confidence=ontology_payload.get("mapping_confidence"),
             )
 
+    async def upsert_graphify_relation(self, relation: Mapping) -> None:
+        """Upsert a Graphify-derived relation as auditable Neo4j enrichment."""
+        query = """
+        MERGE (s:GraphifyConcept {id: $source_id})
+        SET s.label = $source_label,
+            s.tender_id = $tender_id,
+            s.document_id = $document_id,
+            s.source_document_ref = $source_document_ref,
+            s.source_file = $source_file,
+            s.source_location = $source_location
+        MERGE (t:GraphifyConcept {id: $target_id})
+        SET t.label = $target_label,
+            t.tender_id = $tender_id,
+            t.document_id = $document_id,
+            t.source_document_ref = $source_document_ref
+        MERGE (s)-[r:GRAPHIFY_RELATION {relation_uid: $relation_uid}]->(t)
+        SET r.relation_type = $relation_type,
+            r.confidence = $confidence,
+            r.confidence_score = $confidence_score,
+            r.review_state = $review_state,
+            r.active_for_retrieval = $active_for_retrieval,
+            r.metadata_json = $metadata_json
+        """
+        import hashlib
+        import json as _json
+
+        source_id = str(relation["source_id"])
+        target_id = str(relation["target_id"])
+        relation_type = str(relation["relation_type"])
+        uid_seed = "::".join(
+            [
+                str(relation.get("tender_id") or ""),
+                source_id,
+                target_id,
+                relation_type,
+            ]
+        )
+        relation_uid = hashlib.sha256(uid_seed.encode()).hexdigest()[:32]
+        await self._run_cypher(
+            query,
+            {
+                "relation_uid": relation_uid,
+                "tender_id": (
+                    str(relation.get("tender_id")) if relation.get("tender_id") else None
+                ),
+                "document_id": relation.get("document_id"),
+                "source_document_ref": relation.get("source_document_ref"),
+                "source_id": source_id,
+                "target_id": target_id,
+                "source_label": relation.get("source_label"),
+                "target_label": relation.get("target_label"),
+                "relation_type": relation_type,
+                "confidence": relation.get("confidence"),
+                "confidence_score": relation.get("confidence_score"),
+                "review_state": relation.get("review_state"),
+                "active_for_retrieval": bool(relation.get("active_for_retrieval")),
+                "source_file": relation.get("source_file"),
+                "source_location": relation.get("source_location"),
+                "metadata_json": _json.dumps(
+                    relation.get("metadata") or {},
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    default=str,
+                ),
+            },
+        )
+
     async def update_requirement_snapshot(
         self,
         requirement_id: str,
@@ -924,7 +991,8 @@ class GraphRetriever:
         WHERE any(kw IN keywords WHERE
                toLower(coalesce(t.name, "")) CONTAINS kw
                OR toLower(coalesce(t.title, "")) CONTAINS kw
-               OR ANY(skill IN coalesce(t.skills, []) WHERE toLower(coalesce(skill, "")) CONTAINS kw))
+               OR ANY(skill IN coalesce(t.skills, [])
+                      WHERE toLower(coalesce(skill, "")) CONTAINS kw))
         OPTIONAL MATCH (t)-[:HOLDS]->(cert:Certification)
         OPTIONAL MATCH (t)-[r:DELIVERED]->(p:Project)
         RETURN t,
