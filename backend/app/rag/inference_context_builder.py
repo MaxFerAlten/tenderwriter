@@ -6,14 +6,32 @@ from app.rag.inference_accumulator import TenderInferenceAccumulator
 
 
 class InferenceContextBuilder:
-    def build(self, accumulator: TenderInferenceAccumulator) -> str:
+    def build_for_prompt(self, accumulator: TenderInferenceAccumulator) -> str:
+        """Context fragment safe to inject into the LLM prompt.
+
+        Only includes graph paths whose underlying confidence is at or above the
+        configured active threshold. Confidence scores themselves are stripped
+        so the model cannot reason about uncertainty levels.
+        """
+        return self._build_graph_paths_filtered(accumulator)
+
+    def build_for_trace(self, accumulator: TenderInferenceAccumulator) -> str:
+        """Full diagnostic context for observability / UI. Not for LLM prompt."""
         parts = [
             self._build_coverage_block(accumulator),
             self._build_sources(accumulator),
-            self._build_graph_paths(accumulator),
+            self._build_graph_paths_verbose(accumulator),
             self._build_missing_block(accumulator),
         ]
         return "\n\n".join(part for part in parts if part.strip())
+
+    def build(self, accumulator: TenderInferenceAccumulator) -> str:
+        """Back-compat alias retained for tests and external callers.
+
+        Equivalent to ``build_for_trace`` — never use this when assembling the
+        LLM prompt. See ``build_for_prompt``.
+        """
+        return self.build_for_trace(accumulator)
 
     def _build_coverage_block(self, acc: TenderInferenceAccumulator) -> str:
         lines = ["COVERAGE_START"]
@@ -56,7 +74,7 @@ class InferenceContextBuilder:
             )
         return "\n".join(lines)
 
-    def _build_graph_paths(self, acc: TenderInferenceAccumulator) -> str:
+    def _build_graph_paths_verbose(self, acc: TenderInferenceAccumulator) -> str:
         if not acc.relations:
             return ""
         lines = ["GRAPH_PATHS_START"]
@@ -64,6 +82,28 @@ class InferenceContextBuilder:
             lines.append(
                 f"{relation.source_node} --{relation.relation_type}--> "
                 f"{relation.target_node} confidence={relation.confidence}"
+            )
+            if relation.path:
+                lines.append("path=" + " > ".join(relation.path))
+        lines.append("GRAPH_PATHS_END")
+        return "\n".join(lines)
+
+    def _build_graph_paths_filtered(self, acc: TenderInferenceAccumulator) -> str:
+        from app.config import settings  # lazy import — avoids module-level validation
+
+        threshold = settings.rag_graphify_min_active_confidence
+        kept = [
+            relation
+            for relation in acc.relations.values()
+            if relation.confidence >= threshold
+        ]
+        if not kept:
+            return ""
+        lines = ["GRAPH_PATHS_START"]
+        for relation in kept:
+            lines.append(
+                f"{relation.source_node} --{relation.relation_type}--> "
+                f"{relation.target_node}"
             )
             if relation.path:
                 lines.append("path=" + " > ".join(relation.path))
@@ -93,4 +133,3 @@ class InferenceContextBuilder:
             lines.append(f"facet={facet.key} reason={reason}")
         lines.append("MISSING_COVERAGE_END")
         return "\n".join(lines)
-
