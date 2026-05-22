@@ -66,6 +66,28 @@ class _PageOffsetEngine:
         )
 
 
+class _CoverageEngine:
+    async def query(self, rag_query):
+        return SimpleNamespace(
+            sources=[
+                {
+                    "text": "SLA e penali a pagina 36.",
+                    "score": 0.9,
+                    "metadata": {"page_number": 36},
+                    "retriever_sources": ["graph"],
+                    "source_scores": {"graph": 0.9},
+                }
+            ],
+            coverage={
+                "score": 0.92,
+                "missing_required_facets": [],
+                "facets": [
+                    {"key": "sla_penalties", "status": "covered", "relation_count": 1}
+                ],
+            },
+        )
+
+
 class RagRetrievalEvaluationTests(unittest.IsolatedAsyncioTestCase):
     def test_load_evaluation_set_accepts_curated_list_shape(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -217,6 +239,31 @@ class RagRetrievalEvaluationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(report.cases[0].source_page_hit)
         self.assertFalse(report.cases[0].exact_source_page_hit)
         self.assertEqual(report.cases[0].matched_source_pages, (36,))
+
+    async def test_evaluate_retrieval_reports_coverage_and_graph_path_metrics(self) -> None:
+        engine = _CoverageEngine()
+        cases = [
+            _SERVICE_MODULE.RetrievalEvaluationCase(
+                case_id="REL001",
+                query="Quali requisiti impattano le penali?",
+                expected_answer_keywords=("penali",),
+                source_pages=(36,),
+                ontology_domain="PENALITA",
+                difficulty="relationship",
+            )
+        ]
+
+        report = await _SERVICE_MODULE.evaluate_retrieval_baseline(
+            engine,
+            cases,
+            retrievers={"dense": True, "sparse": True, "graph": True},
+        )
+
+        self.assertEqual(report.average_coverage_score, 0.92)
+        self.assertEqual(report.critical_missing_count, 0)
+        self.assertEqual(report.graph_path_case_count, 1)
+        self.assertEqual(report.cases[0].coverage_score, 0.92)
+        self.assertEqual(report.cases[0].graph_path_count, 1)
 
 
 if __name__ == "__main__":

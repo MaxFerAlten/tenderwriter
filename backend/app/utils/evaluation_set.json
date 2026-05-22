@@ -815,5 +815,27 @@
         ],
         "source_chunk_hint": "8.10 responsabilità durante trasferimento",
         "difficulty": "medium"
+    },
+    {
+        "id": "REL-SLA-PENALI-001",
+        "query": "Quali requisiti impattano le penali e gli SLA?",
+        "expected_answer_keywords": [
+            "SLA",
+            "penali"
+        ],
+        "ontology_domain": "PENALITA",
+        "difficulty": "relationship"
+    },
+    {
+        "id": "FULL-COVERAGE-001",
+        "query": "Descrivimi dettagliatamente ogni aspetto della gara.",
+        "expected_answer_keywords": [
+            "importo",
+            "durata",
+            "scadenza",
+            "requisiti",
+            "penali"
+        ],
+        "difficulty": "coverage"
     }
 ]
