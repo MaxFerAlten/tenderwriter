@@ -43,6 +43,11 @@ def upgrade() -> None:
         create_type=True,
     )
     status_enum.create(bind, checkfirst=True)
+    table_status_enum = postgresql.ENUM(
+        *STATUS_VALUES,
+        name="graphfyenrichmentstatus",
+        create_type=False,
+    )
 
     op.create_table(
         "graphfy_enrichment_runs",
@@ -59,7 +64,7 @@ def upgrade() -> None:
             sa.ForeignKey("documents.id", ondelete="CASCADE"),
             nullable=False,
         ),
-        sa.Column("status", status_enum, nullable=False, server_default="queued"),
+        sa.Column("status", table_status_enum, nullable=False, server_default="queued"),
         sa.Column("stage", sa.String(length=64), nullable=False, server_default="queued"),
         sa.Column("progress", sa.Float(), nullable=False, server_default="0"),
         sa.Column("minio_bucket", sa.String(length=255), nullable=True),
