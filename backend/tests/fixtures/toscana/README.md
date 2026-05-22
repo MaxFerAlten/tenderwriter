@@ -25,3 +25,15 @@ Environment variables consumed:
 - `TOSCANA_ADMIN_USER` (default: `admin@admin.com`)
 - `TOSCANA_ADMIN_PASSWORD` (required)
 - `TOSCANA_TENDER_NAME` (default: `toscana_regression`)
+
+## Quality Gate Report
+
+Run the operational before/after report from `backend/`:
+
+```bash
+TOSCANA_ADMIN_PASSWORD=... \
+.venv/bin/python -m app.utils.rag_graphify_quality_gate \
+  --out reports/rag-graphify-quality-gate-toscana.json
+```
+
+Generated reports are local/CI artifacts and are not committed by default.
