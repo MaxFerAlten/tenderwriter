@@ -1,5 +1,7 @@
 import importlib.util
+from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 from sqlalchemy.dialects import postgresql
 
@@ -7,7 +9,14 @@ from app.models import (
     Document,
     GraphfyEnrichmentRun,
     GraphfyEnrichmentStatus,
+    IngestionStatus,
     Tender,
+)
+from app.services.graphfy_enrichment_runs import (
+    ACTIVE_GRAPHFY_STATUSES,
+    build_run_summary,
+    can_start_graphfy_run,
+    mark_run_stage,
 )
 
 MIGRATION_PATH = (
@@ -107,3 +116,95 @@ def test_graphfy_enrichment_migration_reuses_created_enum_without_auto_create(
     assert table_name == "graphfy_enrichment_runs"
     assert columns["status"].type.name == "graphfyenrichmentstatus"
     assert columns["status"].type.create_type is False
+
+
+def test_active_graphfy_statuses_block_parallel_runs() -> None:
+    expected_statuses = {
+        GraphfyEnrichmentStatus.QUEUED,
+        GraphfyEnrichmentStatus.PREPARING_CORPUS,
+        GraphfyEnrichmentStatus.RUNNING_GRAPHFY,
+        GraphfyEnrichmentStatus.UPLOADING_MINIO,
+        GraphfyEnrichmentStatus.IMPORTING_NEO4J,
+    }
+    assert expected_statuses == ACTIVE_GRAPHFY_STATUSES
+
+
+def test_can_start_requires_enabled_flag_completed_ingestion_and_no_active_run() -> None:
+    document = SimpleNamespace(ingestion_status=IngestionStatus.COMPLETED, tender_id=42)
+    assert can_start_graphfy_run(document, latest_run=None, feature_enabled=True) == (True, None)
+
+    assert can_start_graphfy_run(document, latest_run=None, feature_enabled=False) == (
+        False,
+        "Graphfy enrichment is disabled by configuration.",
+    )
+
+    document.ingestion_status = IngestionStatus.PROCESSING
+    assert can_start_graphfy_run(document, latest_run=None, feature_enabled=True) == (
+        False,
+        "Normal ingestion must be completed before Graphfy enrichment.",
+    )
+
+    document.ingestion_status = IngestionStatus.COMPLETED
+    latest_run = SimpleNamespace(status=GraphfyEnrichmentStatus.RUNNING_GRAPHFY)
+    assert can_start_graphfy_run(document, latest_run=latest_run, feature_enabled=True) == (
+        False,
+        "A Graphfy enrichment run is already active for this document.",
+    )
+
+
+def test_mark_run_stage_sets_stage_progress_and_timestamps() -> None:
+    run = SimpleNamespace(
+        status=GraphfyEnrichmentStatus.QUEUED,
+        stage="queued",
+        progress=0.0,
+        started_at=None,
+        completed_at=None,
+        error_message=None,
+        metadata_json={},
+    )
+
+    mark_run_stage(
+        run,
+        GraphfyEnrichmentStatus.RUNNING_GRAPHFY,
+        progress=20,
+        metadata_patch={"graphify_command": "graphify /tmp/corpus --no-viz"},
+    )
+
+    assert run.status == GraphfyEnrichmentStatus.RUNNING_GRAPHFY
+    assert run.stage == "running_graphfy"
+    assert run.progress == 20
+    assert run.started_at is not None
+    assert run.completed_at is None
+    assert run.metadata_json["graphify_command"] == "graphify /tmp/corpus --no-viz"
+
+    mark_run_stage(run, GraphfyEnrichmentStatus.COMPLETED, progress=100)
+    assert run.completed_at is not None
+
+
+def test_build_run_summary_serializes_enum_and_dates() -> None:
+    now = datetime(2026, 5, 22, 10, 30, tzinfo=timezone.utc)
+    run = SimpleNamespace(
+        id=9,
+        document_id=123,
+        tender_id=42,
+        status=GraphfyEnrichmentStatus.COMPLETED,
+        stage="completed",
+        progress=100.0,
+        minio_bucket="documents",
+        minio_object_name="graphfy/tenders/42/documents/123/runs/9/graph.json",
+        graph_json_sha256="a" * 64,
+        relations_imported=81,
+        error_message=None,
+        created_at=now,
+        started_at=now,
+        completed_at=now,
+        metadata_json={"node_count": 10, "edge_count": 81},
+    )
+
+    summary = build_run_summary(run)
+
+    assert summary["id"] == 9
+    assert summary["status"] == "completed"
+    assert summary["progress"] == 100.0
+    assert summary["relations_imported"] == 81
+    assert summary["completed_at"] == now.isoformat()
