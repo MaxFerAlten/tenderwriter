@@ -747,6 +747,8 @@ def _unverified_protected_fact_failures(answer: str, fact_sheet: FactSheet) -> t
 
 
 def _replace_unverified_cigs(answer: str, fact_sheet: FactSheet) -> str:
+    if not fact_sheet.cigs and "cig" not in fact_sheet.conflicts:
+        return answer
     allowed = {_canonical_token(value) for value in fact_sheet.cigs}
     messages = _repair_messages()
 
@@ -760,6 +762,8 @@ def _replace_unverified_cigs(answer: str, fact_sheet: FactSheet) -> str:
 
 
 def _replace_unverified_procedure_ids(answer: str, fact_sheet: FactSheet) -> str:
+    if not fact_sheet.procedure_ids and "procedure_id" not in fact_sheet.conflicts:
+        return answer
     allowed = {_canonical_token(value) for value in fact_sheet.procedure_ids}
     allowed_exact = {value.strip() for value in fact_sheet.procedure_ids}
     messages = _repair_messages()
@@ -891,6 +895,8 @@ def _closest_verified_amount(value: str, fact_sheet: FactSheet) -> str | None:
 
 
 def _replace_unverified_money_values(answer: str, fact_sheet: FactSheet) -> str:
+    if not fact_sheet.amounts and "amount" not in fact_sheet.conflicts:
+        return answer
     allowed = {_canonical_money_value(value) for value in fact_sheet.amounts}
     fallback = _repair_messages().unverified_amount
 
