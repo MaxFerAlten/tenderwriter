@@ -68,7 +68,12 @@ class _FakeDb:
         self.commit_calls += 1
 
 
-def _make_request_engine(answer: str = "Answer") -> SimpleNamespace:
+def _make_request_engine(
+    answer: str = "Answer",
+    *,
+    coverage: dict | None = None,
+    trace_id: int | None = None,
+) -> SimpleNamespace:
     engine = SimpleNamespace(
         query=AsyncMock(
             return_value=SimpleNamespace(
@@ -85,6 +90,8 @@ def _make_request_engine(answer: str = "Answer") -> SimpleNamespace:
                 mode=QueryMode.QA,
                 llm_route=None,
                 anonymized=False,
+                coverage=coverage,
+                trace_id=trace_id,
             )
         )
     )
@@ -299,6 +306,47 @@ class RagQueryScopeTests(unittest.IsolatedAsyncioTestCase):
             )
         forwarded = request.app.state.rag_engine.query.await_args.args[0]
         self.assertEqual(forwarded.active_profile_ids, ())
+
+    async def test_rag_query_returns_coverage_when_engine_provides_it(self) -> None:
+        request = _make_request_engine(
+            coverage={
+                "score": 1.0,
+                "facets": [
+                    {
+                        "key": "amounts",
+                        "label": "Importi",
+                        "status": "covered",
+                        "required": True,
+                        "evidence_count": 2,
+                        "fact_count": 1,
+                        "relation_count": 0,
+                    }
+                ],
+                "missing_required_facets": [],
+                "contradictions": [],
+            },
+            trace_id=123,
+        )
+        current_user = SimpleNamespace(id=7, role="user")
+        db = _FakeDb()
+        with (
+            patch.object(
+                _RAG_MODULE,
+                "_resolve_runtime_privacy_policy",
+                AsyncMock(return_value=_FakePolicy()),
+            ),
+            patch.object(_RAG_MODULE, "_audit_rag_result", AsyncMock()),
+        ):
+            response = await rag_query(
+                data=RAGQueryRequest(query="q", mode="qa", route_key="global"),
+                request=request,
+                current_user=current_user,
+                db=db,
+            )
+
+        self.assertEqual(response.coverage.score, 1.0)
+        self.assertEqual(response.coverage.facets[0].key, "amounts")
+        self.assertEqual(response.trace_id, 123)
 
 
 if __name__ == "__main__":

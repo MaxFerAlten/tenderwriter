@@ -274,6 +274,8 @@ class RAGResponse:
     generation_result: GenerationResult | None = None
     llm_route: LLMRoute | None = None
     anonymized: bool = False
+    coverage: dict[str, Any] | None = None
+    trace_id: int | None = None
 
 
 @dataclass(frozen=True)

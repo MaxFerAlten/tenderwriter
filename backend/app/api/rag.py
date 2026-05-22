@@ -115,12 +115,32 @@ class RAGSourceResponse(BaseModel):
     source_scores: dict[str, float] = {}
 
 
+class RAGCoverageFacetResponse(BaseModel):
+    key: str
+    label: str | None = None
+    status: str
+    required: bool = False
+    evidence_count: int = 0
+    fact_count: int = 0
+    relation_count: int = 0
+    missing_reason: str | None = None
+
+
+class RAGCoverageResponse(BaseModel):
+    score: float
+    facets: list[RAGCoverageFacetResponse] = []
+    missing_required_facets: list[str] = []
+    contradictions: list[dict] = []
+
+
 class RAGResponse(BaseModel):
     answer: str
     sources: list[RAGSourceResponse]
     mode: str
     llm_route: str | None = None
     anonymized: bool = False
+    coverage: RAGCoverageResponse | None = None
+    trace_id: int | None = None
 
 
 # Settings Overrides Schema
@@ -534,6 +554,8 @@ async def rag_query(
         mode=result.mode.value,
         llm_route=result.llm_route.value if result.llm_route else None,
         anonymized=result.anonymized,
+        coverage=result.coverage,
+        trace_id=result.trace_id,
     )
 
 

@@ -164,6 +164,119 @@ class SearchHistory(Base):
     user = relationship("User", back_populates="search_history")
 
 
+class RAGSearchSession(Base):
+    __tablename__ = "rag_search_session"
+
+    id = Column(Integer, primary_key=True, index=True)
+    tender_id = Column(
+        Integer, ForeignKey("tenders.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    query = Column(Text, nullable=False)
+    normalized_query = Column(Text, nullable=True)
+    language = Column(String(8), nullable=False, default="it")
+    intent = Column(String(64), nullable=True)
+    coverage_score = Column(Float, nullable=False, default=0.0)
+    status = Column(String(32), nullable=False, default="running")
+    metadata_json = Column(JSONB, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class RAGSearchFacetState(Base):
+    __tablename__ = "rag_search_facet_state"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(
+        Integer, ForeignKey("rag_search_session.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    facet_key = Column(String(80), nullable=False, index=True)
+    facet_label = Column(String(200), nullable=False)
+    required = Column(Boolean, nullable=False, default=True)
+    status = Column(String(32), nullable=False)
+    confidence = Column(Float, nullable=False, default=0.0)
+    evidence_count = Column(Integer, nullable=False, default=0)
+    fact_count = Column(Integer, nullable=False, default=0)
+    relation_count = Column(Integer, nullable=False, default=0)
+    missing_reason = Column(Text, nullable=True)
+    metadata_json = Column(JSONB, default=dict)
+
+
+class RAGSearchEvidence(Base):
+    __tablename__ = "rag_search_evidence"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(
+        Integer, ForeignKey("rag_search_session.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    facet_key = Column(String(80), nullable=False, index=True)
+    evidence_uid = Column(String(128), nullable=False, index=True)
+    source = Column(String(32), nullable=False)
+    text = Column(Text, nullable=False)
+    text_hash = Column(String(64), nullable=False, index=True)
+    score = Column(Float, nullable=False)
+    document_id = Column(Integer, nullable=True)
+    chunk_index = Column(Integer, nullable=True)
+    page_number = Column(Integer, nullable=True)
+    source_document_ref = Column(Text, nullable=True)
+    section_title = Column(Text, nullable=True)
+    ontology_domain = Column(String(80), nullable=True)
+    metadata_json = Column(JSONB, default=dict)
+
+
+class RAGSearchFact(Base):
+    __tablename__ = "rag_search_fact"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(
+        Integer, ForeignKey("rag_search_session.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    facet_key = Column(String(80), nullable=False, index=True)
+    fact_key = Column(String(128), nullable=False, index=True)
+    value = Column(Text, nullable=False)
+    normalized_value = Column(Text, nullable=True)
+    confidence = Column(Float, nullable=False)
+    is_numeric_or_identifier = Column(Boolean, nullable=False, default=False)
+    evidence_uids = Column(JSONB, default=list)
+    metadata_json = Column(JSONB, default=dict)
+
+
+class RAGSearchRelation(Base):
+    __tablename__ = "rag_search_relation"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(
+        Integer, ForeignKey("rag_search_session.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    facet_key = Column(String(80), nullable=False, index=True)
+    relation_uid = Column(String(128), nullable=False, index=True)
+    source_node = Column(Text, nullable=False)
+    target_node = Column(Text, nullable=False)
+    relation_type = Column(String(80), nullable=False)
+    confidence = Column(Float, nullable=False)
+    path = Column(JSONB, default=list)
+    evidence_uids = Column(JSONB, default=list)
+    metadata_json = Column(JSONB, default=dict)
+
+
+class RAGSearchInferenceStep(Base):
+    __tablename__ = "rag_search_inference_step"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(
+        Integer, ForeignKey("rag_search_session.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    step_index = Column(Integer, nullable=False)
+    action = Column(String(80), nullable=False)
+    facet_key = Column(String(80), nullable=True)
+    query = Column(Text, nullable=True)
+    retriever = Column(String(32), nullable=True)
+    metadata_json = Column(JSONB, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
 class Tender(Base):
     __tablename__ = "tenders"
 
