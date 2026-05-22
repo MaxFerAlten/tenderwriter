@@ -150,6 +150,7 @@ class TenderInferenceAccumulator:
             facet.fact_keys.append(fact.fact_key)
         if facet.status != FacetStatus.CONFLICT:
             facet.status = FacetStatus.COVERED
+            facet.missing_reason = None
 
     def add_relation(self, facet_key: str, relation: AccumulatedRelation) -> None:
         self.relations[relation.relation_id] = relation

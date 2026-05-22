@@ -74,8 +74,21 @@ class InferenceContextBuilder:
         missing = acc.missing_required_facets()
         if not missing:
             return ""
-        lines = ["MISSING_COVERAGE_START"]
+        filtered: list = []
         for facet in missing:
+            if facet.fact_keys:
+                continue
+            if any(
+                bool(acc.evidence[eid].metadata.get("is_numeric_or_identifier"))
+                for eid in facet.evidence_ids
+                if eid in acc.evidence
+            ):
+                continue
+            filtered.append(facet)
+        if not filtered:
+            return ""
+        lines = ["MISSING_COVERAGE_START"]
+        for facet in filtered:
             reason = facet.missing_reason or "no evidence found"
             lines.append(f"facet={facet.key} reason={reason}")
         lines.append("MISSING_COVERAGE_END")
