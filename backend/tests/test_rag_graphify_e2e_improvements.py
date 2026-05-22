@@ -1,3 +1,14 @@
+import pytest
+
+pytestmark = pytest.mark.skip(
+    reason=(
+        "Superseded by tests/test_rag_toscana_golden_regression.py. "
+        "This test measured retrieval metrics on stubbed retrievers and never "
+        "exercised the LLM generator, which allowed the 2026-05-22 generation "
+        "regression to land green."
+    )
+)
+
 import os
 import unittest
 from types import SimpleNamespace
