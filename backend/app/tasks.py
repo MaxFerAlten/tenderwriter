@@ -8,6 +8,7 @@ import asyncio
 import logging
 from datetime import datetime, timezone
 from html import escape
+from pathlib import Path
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -406,6 +407,189 @@ def index_document_task(self, document_id: int):
     except Exception as e:
         logger.error(f"Document indexing failed: document_id={document_id}, error={e}")
         raise self.retry(exc=e, countdown=60) from e
+
+
+@celery_app.task(bind=True, max_retries=0)
+def run_graphfy_enrichment_task(self, run_id: int):
+    """Execute an offline Graphfy enrichment run for a persisted run row."""
+
+    import tempfile
+    import time
+
+    from minio import Minio
+    from sqlalchemy import select
+    from sqlalchemy.orm import selectinload
+
+    from app.config import settings
+    from app.models import Document, GraphfyEnrichmentRun, GraphfyEnrichmentStatus
+    from app.rag.engine import HybridRAGEngine
+    from app.services.graphfy_document_enrichment import (
+        GraphfyExecutionError,
+        build_graphfy_object_name,
+        compute_graph_json_stats,
+        import_graph_json_into_neo4j,
+        prepare_document_corpus,
+        prepare_document_corpus_from_minio,
+        run_graphify_cli,
+        upload_graph_json_to_minio,
+    )
+    from app.services.graphfy_enrichment_runs import mark_run_stage
+
+    async def run():
+        started_at = time.monotonic()
+        async_session = get_async_session()
+        async with async_session() as db:
+            result = await db.execute(
+                select(GraphfyEnrichmentRun)
+                .options(
+                    selectinload(GraphfyEnrichmentRun.document).selectinload(Document.chunks),
+                    selectinload(GraphfyEnrichmentRun.tender),
+                )
+                .where(GraphfyEnrichmentRun.id == run_id)
+            )
+            enrichment_run = result.scalar_one_or_none()
+            if enrichment_run is None:
+                logger.error("Graphfy enrichment run not found: run_id=%s", run_id)
+                return {"status": "not_found", "run_id": run_id}
+
+            try:
+                document = enrichment_run.document
+                tender_id = enrichment_run.tender_id
+                document_id = enrichment_run.document_id
+                source_document_ref = document.storage_object_name or document.filename
+                minio_client = Minio(
+                    settings.minio_endpoint,
+                    access_key=settings.minio_access_key,
+                    secret_key=settings.minio_secret_key,
+                    secure=settings.minio_secure,
+                )
+
+                with tempfile.TemporaryDirectory(prefix=f"graphfy-run-{run_id}-") as tmp_dir:
+                    work_dir = Path(tmp_dir)
+                    corpus_dir = work_dir / "corpus"
+                    download_dir = work_dir / "downloads"
+
+                    mark_run_stage(
+                        enrichment_run,
+                        GraphfyEnrichmentStatus.PREPARING_CORPUS,
+                        progress=10,
+                        metadata_patch={"source_document_ref": source_document_ref},
+                    )
+                    await db.commit()
+
+                    try:
+                        prepare_document_corpus(document, corpus_dir)
+                    except GraphfyExecutionError:
+                        await prepare_document_corpus_from_minio(
+                            document,
+                            corpus_dir,
+                            minio_client=minio_client,
+                            download_dir=download_dir,
+                        )
+
+                    graphify_command = [
+                        "graphify",
+                        str(corpus_dir.expanduser().resolve()),
+                        "--no-viz",
+                    ]
+                    corpus_file_count = sum(
+                        1 for corpus_path in corpus_dir.rglob("*") if corpus_path.is_file()
+                    )
+                    mark_run_stage(
+                        enrichment_run,
+                        GraphfyEnrichmentStatus.RUNNING_GRAPHFY,
+                        progress=20,
+                        metadata_patch={
+                            "graphify_command": graphify_command,
+                            "corpus_file_count": corpus_file_count,
+                        },
+                    )
+                    await db.commit()
+
+                    graph_path = run_graphify_cli(corpus_dir, work_dir)
+                    stats = compute_graph_json_stats(graph_path)
+                    object_name = build_graphfy_object_name(
+                        tender_id=tender_id,
+                        document_id=document_id,
+                        run_id=run_id,
+                    )
+                    bucket = document.storage_bucket or settings.minio_bucket
+
+                    mark_run_stage(
+                        enrichment_run,
+                        GraphfyEnrichmentStatus.UPLOADING_MINIO,
+                        progress=65,
+                        metadata_patch={
+                            "node_count": stats["node_count"],
+                            "edge_count": stats["edge_count"],
+                            "size_bytes": stats["size_bytes"],
+                        },
+                    )
+                    await db.commit()
+
+                    await upload_graph_json_to_minio(
+                        minio_client=minio_client,
+                        bucket=bucket,
+                        object_name=object_name,
+                        graph_path=graph_path,
+                    )
+                    enrichment_run.minio_bucket = bucket
+                    enrichment_run.minio_object_name = object_name
+                    enrichment_run.graph_json_sha256 = stats["sha256"]
+                    await db.commit()
+
+                    mark_run_stage(
+                        enrichment_run,
+                        GraphfyEnrichmentStatus.IMPORTING_NEO4J,
+                        progress=80,
+                    )
+                    await db.commit()
+
+                    engine = HybridRAGEngine()
+                    await engine.initialize()
+                    try:
+                        imported = await import_graph_json_into_neo4j(
+                            graph_path,
+                            graph=engine.graph,
+                            tender_id=tender_id,
+                            document_id=document_id,
+                            source_document_ref=source_document_ref,
+                        )
+                    finally:
+                        await engine.shutdown()
+
+                    enrichment_run.relations_imported = imported
+                    mark_run_stage(
+                        enrichment_run,
+                        GraphfyEnrichmentStatus.COMPLETED,
+                        progress=100,
+                        metadata_patch={
+                            "duration_ms": int((time.monotonic() - started_at) * 1000)
+                        },
+                    )
+                    await db.commit()
+
+                return {
+                    "status": "completed",
+                    "run_id": run_id,
+                    "relations_imported": imported,
+                }
+
+            except Exception as exc:
+                logger.exception("Graphfy enrichment task failed", extra={"run_id": run_id})
+                mark_run_stage(
+                    enrichment_run,
+                    GraphfyEnrichmentStatus.FAILED,
+                    progress=float(enrichment_run.progress or 0.0),
+                    error_message=str(exc),
+                    metadata_patch={
+                        "duration_ms": int((time.monotonic() - started_at) * 1000)
+                    },
+                )
+                await db.commit()
+                return {"status": "failed", "run_id": run_id, "error": str(exc)}
+
+    return asyncio.run(run())
 
 
 @celery_app.task(bind=True, max_retries=2)

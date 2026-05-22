@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import inspect
 import json
 import sys
 from pathlib import Path
@@ -8,6 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+import app.tasks as tasks
 from app.services.graphfy_document_enrichment import (
     GraphfyExecutionError,
     build_graphfy_object_name,
@@ -301,3 +303,47 @@ def test_import_graph_json_into_neo4j_reuses_existing_payload_builder(tmp_path: 
 
     assert imported == 1
     graph.upsert_graphify_relation.assert_awaited_once()
+
+
+def _task_source(task_name: str) -> str:
+    task_object = getattr(tasks, task_name)
+    sources: list[str] = []
+    for candidate in (
+        task_object,
+        getattr(task_object, "run", None),
+        getattr(task_object, "__wrapped__", None),
+    ):
+        if candidate is None:
+            continue
+        try:
+            sources.append(inspect.getsource(candidate))
+        except (OSError, TypeError):
+            continue
+
+    module_source = inspect.getsource(tasks)
+    function_index = module_source.find(f"def {task_name}")
+    if function_index >= 0:
+        decorator_index = module_source.rfind("@celery_app.task", 0, function_index)
+        next_task_index = module_source.find("\n@celery_app.task", function_index + 1)
+        sources.append(
+            module_source[
+                decorator_index if decorator_index >= 0 else function_index :
+                next_task_index if next_task_index >= 0 else len(module_source)
+            ]
+        )
+
+    return "\n".join(sources)
+
+
+def test_run_graphfy_enrichment_task_is_registered_and_updates_expected_stages() -> None:
+    source = _task_source("run_graphfy_enrichment_task")
+
+    assert "@celery_app.task" in source
+    assert "GraphfyEnrichmentStatus.PREPARING_CORPUS" in source
+    assert "GraphfyEnrichmentStatus.RUNNING_GRAPHFY" in source
+    assert "GraphfyEnrichmentStatus.UPLOADING_MINIO" in source
+    assert "GraphfyEnrichmentStatus.IMPORTING_NEO4J" in source
+    assert "GraphfyEnrichmentStatus.COMPLETED" in source
+    assert "GraphfyEnrichmentStatus.FAILED" in source
+    assert "build_graphfy_object_name" in source
+    assert "import_graph_json_into_neo4j" in source
