@@ -7,7 +7,6 @@ import inspect
 import json
 import subprocess
 from collections.abc import Iterable, Mapping
-from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -123,7 +122,7 @@ def _parsed_blocks(parsed_elements: Iterable[Any]) -> list[tuple[str | None, str
     return blocks
 
 
-def prepare_document_corpus_from_minio(
+async def prepare_document_corpus_from_minio(
     document: Any,
     corpus_dir: str | Path,
     *,
@@ -141,7 +140,9 @@ def prepare_document_corpus_from_minio(
     target_dir.mkdir(parents=True, exist_ok=True)
     local_path = _download_target_path(document, target_dir)
 
-    minio_client.fget_object(bucket, object_name, str(local_path))
+    download_result = minio_client.fget_object(bucket, object_name, str(local_path))
+    if inspect.isawaitable(download_result):
+        await download_result
 
     from app.ingestion.pipeline import IngestionPipeline
 
@@ -166,8 +167,8 @@ def run_graphify_cli(
 ) -> Path:
     """Run the Graphify CLI and return the generated ``graph.json`` path."""
 
-    corpus_path = Path(corpus_dir)
-    work_path = Path(work_dir)
+    corpus_path = Path(corpus_dir).expanduser().resolve()
+    work_path = Path(work_dir).expanduser().resolve()
     work_path.mkdir(parents=True, exist_ok=True)
 
     command = ["graphify", str(corpus_path), "--no-viz"]
@@ -214,14 +215,54 @@ def compute_graph_json_stats(graph_path: str | Path) -> dict[str, Any]:
     except json.JSONDecodeError as exc:
         raise GraphfyExecutionError("graph.json is not valid JSON.") from exc
 
-    nodes = payload.get("nodes") if isinstance(payload, Mapping) else None
-    links = payload.get("links") if isinstance(payload, Mapping) else None
-    if not isinstance(nodes, list) or not isinstance(links, list):
-        raise GraphfyExecutionError("graph.json must contain list fields 'nodes' and 'links'.")
+    if not isinstance(payload, Mapping):
+        raise GraphfyExecutionError("graph.json must contain an object payload.")
+
+    nodes = payload.get("nodes")
+    if not isinstance(nodes, list):
+        raise GraphfyExecutionError("graph.json must contain list field 'nodes'.")
+
+    edge_field = "links" if "links" in payload else "edges"
+    edges = payload.get(edge_field)
+    if not isinstance(edges, list):
+        raise GraphfyExecutionError("graph.json must contain list field 'links' or 'edges'.")
+
+    node_ids: set[str] = set()
+    for index, node in enumerate(nodes):
+        if not isinstance(node, Mapping):
+            raise GraphfyExecutionError(f"node at index {index} must be an object.")
+        node_id = _as_text(node.get("id"))
+        if not node_id:
+            raise GraphfyExecutionError(
+                f"node at index {index} must include a non-empty 'id'."
+            )
+        node_ids.add(node_id)
+
+    for index, edge in enumerate(edges):
+        if not isinstance(edge, Mapping):
+            raise GraphfyExecutionError(f"edge at index {index} must be an object.")
+        source = _as_text(edge.get("source"))
+        target = _as_text(edge.get("target"))
+        if not source or not target:
+            raise GraphfyExecutionError(
+                f"edge at index {index} must include non-empty 'source' and 'target'."
+            )
+        if source not in node_ids:
+            raise GraphfyExecutionError(
+                f"edge at index {index} references unknown source '{source}'."
+            )
+        if target not in node_ids:
+            raise GraphfyExecutionError(
+                f"edge at index {index} references unknown target '{target}'."
+            )
+        if source == target:
+            raise GraphfyExecutionError(
+                f"edge at index {index} must reference distinct source and target nodes."
+            )
 
     return {
         "node_count": len(nodes),
-        "edge_count": len(links),
+        "edge_count": len(edges),
         "sha256": hashlib.sha256(raw).hexdigest(),
         "size_bytes": len(raw),
     }
@@ -236,17 +277,18 @@ async def upload_graph_json_to_minio(
 ) -> Any:
     """Upload ``graph.json`` to MinIO with JSON content metadata."""
 
-    raw = Path(graph_path).read_bytes()
-    result = minio_client.put_object(
-        bucket_name=bucket,
-        object_name=object_name,
-        data=BytesIO(raw),
-        length=len(raw),
-        content_type="application/json",
-    )
-    if inspect.isawaitable(result):
-        return await result
-    return result
+    path = Path(graph_path)
+    with path.open("rb") as graph_file:
+        result = minio_client.put_object(
+            bucket_name=bucket,
+            object_name=object_name,
+            data=graph_file,
+            length=path.stat().st_size,
+            content_type="application/json",
+        )
+        if inspect.isawaitable(result):
+            return await result
+        return result
 
 
 async def import_graph_json_into_neo4j(
