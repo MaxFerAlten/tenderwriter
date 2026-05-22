@@ -132,6 +132,11 @@ class Settings(BaseSettings):
     rag_sparse_weight: float = 0.3
     rag_graph_weight: float = 1.5
     rag_retrieval_version: str = "v1"
+    rag_graphify_enrichment_enabled: bool = False
+    rag_inference_accumulator_enabled: bool = False
+    rag_inference_accumulator_min_coverage: float = 0.85
+    rag_inference_accumulator_gap_passes: int = 1
+    rag_inference_accumulator_max_sources: int = 24
     requirement_extraction_llm_v2_enabled: bool = False
     requirement_extraction_llm_v2_rollout_percent: int = 100
     requirement_extraction_llm_v2_tender_ids: str = ""

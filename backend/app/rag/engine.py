@@ -29,6 +29,15 @@ from app.rag.embedder import Embedder, get_embedder
 from app.rag.fusion import RankFusion
 from app.rag.generator import GenerationResult, Generator
 from app.rag.graph_retriever import GraphRetriever
+from app.rag.inference_accumulator import (
+    AccumulatedEvidence,
+    EvidenceSource,
+    TenderInferenceAccumulator,
+)
+from app.rag.inference_context_builder import InferenceContextBuilder
+from app.rag.inference_facets import default_tender_facets
+from app.rag.inference_fact_registry import InferenceFactRegistry
+from app.rag.inference_gap_detector import InferenceGapDetector
 from app.rag.internal_prompting import (
     default_language,
     load_retrieval_query_variants,
@@ -716,19 +725,123 @@ class HybridRAGEngine:
                 conflicts=fact_sheet.conflicts,
                 source_count=len(fact_sheet.source_ids),
             )
+            context = self._build_context_with_source_envelopes(
+                context_texts,
+                sources,
+                fact_sheet=fact_sheet,
+            )
             return RetrievedContext(
-                context=self._build_context_with_source_envelopes(
-                    context_texts,
-                    sources,
-                    fact_sheet=fact_sheet,
-                ),
+                context=self._with_accumulator_context(rag_query, context, sources),
                 sources=sources,
             )
 
+        context = self._build_context_with_doc_tags(context_texts, sources)
         return RetrievedContext(
-            context=self._build_context_with_doc_tags(context_texts, sources),
+            context=self._with_accumulator_context(rag_query, context, sources),
             sources=sources,
         )
+
+    def _with_accumulator_context(
+        self,
+        rag_query: RAGQuery,
+        context: str,
+        sources: list[dict],
+    ) -> str:
+        if not settings.rag_inference_accumulator_enabled:
+            return context
+
+        accumulator = self._build_accumulator_from_sources(rag_query, sources)
+        accumulator_context = InferenceContextBuilder().build(accumulator)
+        if not accumulator_context:
+            return context
+
+        for source in sources:
+            source["metadata"] = {**source.get("metadata", {}), "accumulator": True}
+        if not context:
+            return accumulator_context
+        return f"{accumulator_context}\n\n{context}"
+
+    def _source_to_accumulated_evidence(
+        self,
+        source: dict[str, Any],
+        *,
+        facet_key: str,
+        fallback_index: int,
+    ) -> AccumulatedEvidence:
+        metadata = dict(source.get("metadata") or {})
+        text = str(source.get("text") or "")
+        evidence_id = str(
+            metadata.get("id")
+            or metadata.get("chunk_id")
+            or metadata.get("entity_id")
+            or metadata.get("chunk_index")
+            or f"{facet_key}:{fallback_index}"
+        )
+        retriever_sources = list(source.get("retriever_sources") or [])
+        source_name = retriever_sources[0] if retriever_sources else metadata.get("source", "dense")
+        try:
+            evidence_source = EvidenceSource(str(source_name))
+        except ValueError:
+            evidence_source = EvidenceSource.DENSE
+        metadata["facet_key"] = facet_key
+        metadata["accumulator"] = True
+        return AccumulatedEvidence(
+            evidence_id=evidence_id,
+            source=evidence_source,
+            text=text,
+            score=float(source.get("score") or 0.0),
+            tender_id=metadata.get("tender_id"),
+            document_id=metadata.get("document_id"),
+            chunk_index=metadata.get("chunk_index"),
+            page_number=metadata.get("page_number"),
+            source_document_ref=metadata.get("source_document_ref"),
+            section_title=metadata.get("section_title"),
+            ontology_domain=metadata.get("ontology_domain"),
+            metadata=metadata,
+        )
+
+    def _build_accumulator_from_sources(
+        self,
+        rag_query: RAGQuery,
+        sources: list[dict],
+    ) -> TenderInferenceAccumulator:
+        accumulator = TenderInferenceAccumulator(
+            tender_id=rag_query.tender_id,
+            user_query=rag_query.text,
+            language=_resolve_query_language(rag_query),
+        )
+        facets = default_tender_facets(rag_query.text)
+        for facet in facets:
+            accumulator.register_facet(
+                facet.key,
+                facet.label,
+                required=facet.required,
+                query_variants=list(facet.query_variants),
+            )
+
+        fact_registry = InferenceFactRegistry()
+        fallback_facet = next((facet.key for facet in facets if facet.required), "identification")
+        for index, source in enumerate(sources[: settings.rag_inference_accumulator_max_sources]):
+            metadata = dict(source.get("metadata") or {})
+            facet_key = str(metadata.get("coverage_slot") or metadata.get("facet_key") or fallback_facet)
+            if facet_key not in accumulator.facets:
+                continue
+            evidence = self._source_to_accumulated_evidence(
+                source,
+                facet_key=facet_key,
+                fallback_index=index,
+            )
+            accumulator.add_evidence(facet_key, evidence)
+            for candidate in fact_registry.extract_candidates(evidence):
+                if candidate.facet_key in accumulator.facets:
+                    accumulator.add_fact(candidate.to_accumulated_fact())
+
+        for gap in InferenceGapDetector().find_gaps(accumulator):
+            accumulator.mark_missing(
+                gap.key,
+                "Nessuna evidenza sufficiente dopo il primo retrieval.",
+            )
+        return accumulator
 
     def _build_context_with_doc_tags(
         self,
