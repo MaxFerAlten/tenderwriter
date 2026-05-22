@@ -31,6 +31,7 @@ from app.rag.procedure_guardrails import (
     GUARDRAIL_SETTINGS_KEY,
     normalize_guardrail_config,
 )
+from app.services.rag_search_session_service import RAGSearchSessionService
 
 router = APIRouter()
 
@@ -115,12 +116,32 @@ class RAGSourceResponse(BaseModel):
     source_scores: dict[str, float] = {}
 
 
+class RAGCoverageFacetResponse(BaseModel):
+    key: str
+    label: str | None = None
+    status: str
+    required: bool = False
+    evidence_count: int = 0
+    fact_count: int = 0
+    relation_count: int = 0
+    missing_reason: str | None = None
+
+
+class RAGCoverageResponse(BaseModel):
+    score: float
+    facets: list[RAGCoverageFacetResponse] = []
+    missing_required_facets: list[str] = []
+    contradictions: list[dict] = []
+
+
 class RAGResponse(BaseModel):
     answer: str
     sources: list[RAGSourceResponse]
     mode: str
     llm_route: str | None = None
     anonymized: bool = False
+    coverage: RAGCoverageResponse | None = None
+    trace_id: int | None = None
 
 
 # Settings Overrides Schema
@@ -482,6 +503,23 @@ async def rag_query(
         )
 
     result = await engine.query(rag_query)
+    trace_id = result.trace_id
+    accumulator = getattr(result, "accumulator", None)
+    if trace_id is None and accumulator is not None and settings.rag_inference_accumulator_enabled:
+        try:
+            trace_id = await RAGSearchSessionService().persist(
+                db,
+                accumulator,
+                user_id=getattr(current_user, "id", None),
+            )
+        except Exception as exc:
+            import structlog
+
+            structlog.get_logger().warning(
+                "Failed to persist RAG inference accumulator trace",
+                error=str(exc),
+                user_id=getattr(current_user, "id", None),
+            )
 
     # Save to history
     if _should_save_search_history(data):
@@ -534,6 +572,8 @@ async def rag_query(
         mode=result.mode.value,
         llm_route=result.llm_route.value if result.llm_route else None,
         anonymized=result.anonymized,
+        coverage=result.coverage,
+        trace_id=trace_id,
     )
 
 

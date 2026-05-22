@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
 from enum import Enum
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -29,6 +30,16 @@ from app.rag.embedder import Embedder, get_embedder
 from app.rag.fusion import RankFusion
 from app.rag.generator import GenerationResult, Generator
 from app.rag.graph_retriever import GraphRetriever
+from app.rag.inference_accumulator import (
+    AccumulatedEvidence,
+    AccumulatedRelation,
+    EvidenceSource,
+    TenderInferenceAccumulator,
+)
+from app.rag.inference_context_builder import InferenceContextBuilder
+from app.rag.inference_facets import default_tender_facets
+from app.rag.inference_fact_registry import InferenceFactRegistry
+from app.rag.inference_gap_detector import InferenceGapDetector
 from app.rag.internal_prompting import (
     default_language,
     load_retrieval_query_variants,
@@ -265,6 +276,9 @@ class RAGResponse:
     generation_result: GenerationResult | None = None
     llm_route: LLMRoute | None = None
     anonymized: bool = False
+    coverage: dict[str, Any] | None = None
+    trace_id: int | None = None
+    accumulator: TenderInferenceAccumulator | None = None
 
 
 @dataclass(frozen=True)
@@ -283,6 +297,8 @@ class RetrievedContext:
 
     context: str
     sources: list[dict]
+    coverage: dict[str, Any] | None = None
+    accumulator: TenderInferenceAccumulator | None = None
 
 
 class HybridRAGEngine:
@@ -603,6 +619,12 @@ class HybridRAGEngine:
             graph_results=graph_results,
             top_k=fusion_top_k,
         )
+        fused = self._ensure_graph_candidate_in_fused(
+            fused,
+            graph_results=graph_results,
+            retriever_selection=retriever_selection,
+            top_k=fusion_top_k,
+        )
 
         reranked = []
         if fused:
@@ -716,19 +738,214 @@ class HybridRAGEngine:
                 conflicts=fact_sheet.conflicts,
                 source_count=len(fact_sheet.source_ids),
             )
+            context = self._build_context_with_source_envelopes(
+                context_texts,
+                sources,
+                fact_sheet=fact_sheet,
+            )
+            context, accumulator, coverage = self._apply_accumulator_context(
+                rag_query,
+                context,
+                sources,
+            )
             return RetrievedContext(
-                context=self._build_context_with_source_envelopes(
-                    context_texts,
-                    sources,
-                    fact_sheet=fact_sheet,
-                ),
+                context=context,
                 sources=sources,
+                coverage=coverage,
+                accumulator=accumulator,
             )
 
-        return RetrievedContext(
-            context=self._build_context_with_doc_tags(context_texts, sources),
-            sources=sources,
+        context = self._build_context_with_doc_tags(context_texts, sources)
+        context, accumulator, coverage = self._apply_accumulator_context(
+            rag_query,
+            context,
+            sources,
         )
+        return RetrievedContext(
+            context=context,
+            sources=sources,
+            coverage=coverage,
+            accumulator=accumulator,
+        )
+
+    def _apply_accumulator_context(
+        self,
+        rag_query: RAGQuery,
+        context: str,
+        sources: list[dict],
+    ) -> tuple[str, TenderInferenceAccumulator | None, dict[str, Any] | None]:
+        if not settings.rag_inference_accumulator_enabled:
+            return context, None, None
+
+        accumulator = self._build_accumulator_from_sources(rag_query, sources)
+        prompt_context = InferenceContextBuilder().build_for_prompt(accumulator)
+        coverage = accumulator.coverage_payload()
+
+        for source in sources:
+            source["metadata"] = {**source.get("metadata", {}), "accumulator": True}
+
+        if not prompt_context:
+            return context, accumulator, coverage
+        if not context:
+            return prompt_context, accumulator, coverage
+        return f"{context}\n\n{prompt_context}", accumulator, coverage
+
+    def _source_to_accumulated_evidence(
+        self,
+        source: dict[str, Any],
+        *,
+        facet_key: str,
+        fallback_index: int,
+    ) -> AccumulatedEvidence:
+        metadata = dict(source.get("metadata") or {})
+        text = str(source.get("text") or "")
+        evidence_id = str(
+            metadata.get("id")
+            or metadata.get("chunk_id")
+            or metadata.get("entity_id")
+            or metadata.get("chunk_index")
+            or f"{facet_key}:{fallback_index}"
+        )
+        retriever_sources = list(source.get("retriever_sources") or [])
+        source_name = retriever_sources[0] if retriever_sources else metadata.get("source", "dense")
+        try:
+            evidence_source = EvidenceSource(str(source_name))
+        except ValueError:
+            evidence_source = EvidenceSource.DENSE
+        metadata["facet_key"] = facet_key
+        metadata["accumulator"] = True
+        return AccumulatedEvidence(
+            evidence_id=evidence_id,
+            source=evidence_source,
+            text=text,
+            score=float(source.get("score") or 0.0),
+            tender_id=metadata.get("tender_id"),
+            document_id=metadata.get("document_id"),
+            chunk_index=metadata.get("chunk_index"),
+            page_number=metadata.get("page_number"),
+            source_document_ref=metadata.get("source_document_ref"),
+            section_title=metadata.get("section_title"),
+            ontology_domain=metadata.get("ontology_domain"),
+            metadata=metadata,
+        )
+
+    def _source_to_accumulated_relation(
+        self,
+        source: dict[str, Any],
+        *,
+        facet_key: str,
+        evidence_id: str,
+    ) -> AccumulatedRelation | None:
+        metadata = dict(source.get("metadata") or {})
+        retriever_sources = {str(item) for item in source.get("retriever_sources") or []}
+        entity_type = str(metadata.get("entity_type") or "")
+        if "graph" not in retriever_sources and entity_type != "GraphifyRelation":
+            return None
+
+        source_node = (
+            metadata.get("source_node")
+            or metadata.get("source_label")
+            or metadata.get("source_id")
+        )
+        target_node = (
+            metadata.get("target_node")
+            or metadata.get("target_label")
+            or metadata.get("target_id")
+        )
+        relation_type = metadata.get("relation_type") or metadata.get("relationship_type")
+        if not source_node or not target_node or not relation_type:
+            return None
+
+        relation_id = str(
+            metadata.get("relation_uid")
+            or metadata.get("relationship_id")
+            or metadata.get("entity_id")
+            or f"{source_node}:{relation_type}:{target_node}"
+        )
+        try:
+            confidence = float(
+                metadata.get("confidence_score")
+                or metadata.get("confidence")
+                or source.get("score")
+                or 0.0
+            )
+        except (TypeError, ValueError):
+            confidence = 0.0
+
+        raw_path = metadata.get("path")
+        if isinstance(raw_path, list):
+            path = [str(item) for item in raw_path]
+        else:
+            path = [str(source_node), str(relation_type), str(target_node)]
+
+        return AccumulatedRelation(
+            relation_id=relation_id,
+            source_node=str(source_node),
+            target_node=str(target_node),
+            relation_type=str(relation_type),
+            confidence=confidence,
+            evidence_ids=[evidence_id],
+            path=path,
+            metadata={**metadata, "facet_key": facet_key},
+        )
+
+    def _build_accumulator_from_sources(
+        self,
+        rag_query: RAGQuery,
+        sources: list[dict],
+    ) -> TenderInferenceAccumulator:
+        accumulator = TenderInferenceAccumulator(
+            tender_id=rag_query.tender_id,
+            user_query=rag_query.text,
+            language=_resolve_query_language(rag_query),
+        )
+        facets = default_tender_facets(rag_query.text)
+        for facet in facets:
+            accumulator.register_facet(
+                facet.key,
+                facet.label,
+                required=facet.required,
+                query_variants=list(facet.query_variants),
+            )
+
+        fact_registry = InferenceFactRegistry()
+        fallback_facet = next((facet.key for facet in facets if facet.required), "identification")
+        for index, source in enumerate(sources[: settings.rag_inference_accumulator_max_sources]):
+            metadata = dict(source.get("metadata") or {})
+            facet_key = str(metadata.get("coverage_slot") or metadata.get("facet_key") or fallback_facet)
+            if facet_key not in accumulator.facets:
+                continue
+            evidence = self._source_to_accumulated_evidence(
+                source,
+                facet_key=facet_key,
+                fallback_index=index,
+            )
+            accumulator.add_evidence(facet_key, evidence)
+            relation = self._source_to_accumulated_relation(
+                source,
+                facet_key=facet_key,
+                evidence_id=evidence.evidence_id,
+            )
+            if relation:
+                metadata = source.get("metadata") or {}
+                is_graphify = str(metadata.get("entity_type") or "") == "GraphifyRelation"
+                review_state = str(metadata.get("review_state") or "active")
+                graphify_blocked = is_graphify and (
+                    review_state != "active"
+                    or relation.confidence < settings.rag_graphify_min_active_confidence
+                )
+                if not graphify_blocked:
+                    accumulator.add_relation(facet_key, relation)
+            for candidate in fact_registry.extract_candidates(evidence):
+                if candidate.facet_key in accumulator.facets:
+                    accumulator.add_fact(candidate.to_accumulated_fact())
+
+        for gap in InferenceGapDetector().find_gaps(accumulator):
+            accumulator.mark_missing(
+                gap.key,
+                "Nessuna evidenza sufficiente dopo il primo retrieval.",
+            )
+        return accumulator
 
     def _build_context_with_doc_tags(
         self,
@@ -995,6 +1212,42 @@ class HybridRAGEngine:
             return list(result.get("sources") or result.get("retriever_sources") or [])
         return []
 
+    def _ensure_graph_candidate_in_fused(
+        self,
+        fused: list[Any],
+        *,
+        graph_results: list[dict],
+        retriever_selection: dict[str, bool],
+        top_k: int,
+    ) -> list[Any]:
+        if not retriever_selection.get("graph") or not graph_results:
+            return fused
+        if any("graph" in self._result_retriever_sources(result) for result in fused):
+            return fused
+
+        best_graph = max(graph_results, key=lambda item: float(item.get("score") or 0.0))
+        graph_candidate = SimpleNamespace(
+            text=str(best_graph.get("text") or ""),
+            score=float(best_graph.get("score") or 0.0),
+            metadata=dict(best_graph.get("metadata") or {}),
+            sources=["graph"],
+            source_scores={"graph": float(best_graph.get("score") or 0.0)},
+        )
+        if len(fused) < top_k:
+            return [*fused, graph_candidate]
+
+        preserved = list(fused)
+        replace_index = next(
+            (
+                index
+                for index in range(len(preserved) - 1, -1, -1)
+                if "graph" not in self._result_retriever_sources(preserved[index])
+            ),
+            len(preserved) - 1,
+        )
+        preserved[replace_index] = graph_candidate
+        return preserved
+
     def _select_final_reranked_results(
         self,
         results: list[Any],
@@ -1055,6 +1308,8 @@ class HybridRAGEngine:
         retrieved = await self._retrieve_context_and_sources(rag_query)
         context = retrieved.context
         sources = retrieved.sources
+        coverage = getattr(retrieved, "coverage", None)
+        accumulator = getattr(retrieved, "accumulator", None)
 
         # ─── Step 4: Search-only mode ───
         if rag_query.mode == QueryMode.SEARCH:
@@ -1064,6 +1319,8 @@ class HybridRAGEngine:
                 mode=rag_query.mode,
                 llm_route=None,
                 anonymized=False,
+                coverage=coverage,
+                accumulator=accumulator,
             )
 
         template, variables = self._resolve_template(rag_query, context)
@@ -1138,6 +1395,8 @@ class HybridRAGEngine:
                     generation_result=generation_result,
                     llm_route=llm_route,
                     anonymized=anonymized,
+                    coverage=coverage,
+                    accumulator=accumulator,
                 )
             raise
 
@@ -1243,6 +1502,8 @@ class HybridRAGEngine:
             generation_result=generation_result,
             llm_route=llm_route,
             anonymized=anonymized,
+            coverage=coverage,
+            accumulator=accumulator,
         )
 
     async def query_stream(self, rag_query: RAGQuery) -> AsyncIterator[str]:

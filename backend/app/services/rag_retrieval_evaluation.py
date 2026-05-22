@@ -43,6 +43,9 @@ class RetrievalCaseResult:
     graph_source_count: int
     ontology_domain: str | None = None
     difficulty: str | None = None
+    coverage_score: float | None = None
+    missing_required_facets: tuple[str, ...] = ()
+    graph_path_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -59,6 +62,9 @@ class RetrievalEvaluationReport:
     graph_source_count: int
     graph_case_count: int
     average_latency_ms: float
+    average_coverage_score: float
+    critical_missing_count: int
+    graph_path_case_count: int
     source_page_alias_offsets: tuple[int, ...]
     cases: tuple[RetrievalCaseResult, ...]
 
@@ -232,6 +238,53 @@ def _source_has_retriever(source: Mapping[str, Any], retriever: str) -> bool:
     return isinstance(source_scores, Mapping) and retriever in source_scores
 
 
+def _coverage_payload(result: Any) -> Mapping[str, Any]:
+    coverage = (
+        result.get("coverage")
+        if isinstance(result, Mapping)
+        else getattr(result, "coverage", None)
+    )
+    if isinstance(coverage, Mapping):
+        return coverage
+    if hasattr(coverage, "model_dump"):
+        dumped = coverage.model_dump()
+        return dumped if isinstance(dumped, Mapping) else {}
+    if hasattr(coverage, "dict"):
+        dumped = coverage.dict()
+        return dumped if isinstance(dumped, Mapping) else {}
+    return {}
+
+
+def _coverage_score(coverage: Mapping[str, Any]) -> float | None:
+    value = coverage.get("score")
+    if value in (None, ""):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _coverage_missing_facets(coverage: Mapping[str, Any]) -> tuple[str, ...]:
+    raw = coverage.get("missing_required_facets") or ()
+    values = raw if isinstance(raw, list | tuple | set) else (raw,)
+    return tuple(_clean_text(value) for value in values if _clean_text(value))
+
+
+def _coverage_graph_path_count(coverage: Mapping[str, Any]) -> int:
+    facets = coverage.get("facets")
+    if not isinstance(facets, Sequence) or isinstance(facets, str | bytes):
+        return 0
+    total = 0
+    for facet in facets:
+        if isinstance(facet, Mapping):
+            try:
+                total += int(facet.get("relation_count") or 0)
+            except (TypeError, ValueError):
+                continue
+    return total
+
+
 def baseline_retriever_selection(retrievers: Mapping[str, bool] | None = None) -> dict[str, bool]:
     """Resolve baseline retrievers without letting graph re-enable by empty fallback."""
 
@@ -313,6 +366,10 @@ async def evaluate_retrieval_baseline(
         )
         source_page_hit = bool(matched_source_pages)
         graph_source_count = sum(1 for source in sources if _source_has_retriever(source, "graph"))
+        coverage = _coverage_payload(result)
+        coverage_score = _coverage_score(coverage)
+        missing_required_facets = _coverage_missing_facets(coverage)
+        graph_path_count = _coverage_graph_path_count(coverage)
 
         case_results.append(
             RetrievalCaseResult(
@@ -335,9 +392,15 @@ async def evaluate_retrieval_baseline(
                 graph_source_count=graph_source_count,
                 ontology_domain=case.ontology_domain,
                 difficulty=case.difficulty,
+                coverage_score=coverage_score,
+                missing_required_facets=missing_required_facets,
+                graph_path_count=graph_path_count,
             )
         )
 
+    coverage_scores = [
+        item.coverage_score for item in case_results if item.coverage_score is not None
+    ]
     return RetrievalEvaluationReport(
         case_count=len(case_results),
         top_k=normalized_top_k,
@@ -370,6 +433,11 @@ async def evaluate_retrieval_baseline(
         )
         if case_results
         else 0.0,
+        average_coverage_score=round(sum(coverage_scores) / len(coverage_scores), 4)
+        if coverage_scores
+        else 0.0,
+        critical_missing_count=sum(len(item.missing_required_facets) for item in case_results),
+        graph_path_case_count=sum(1 for item in case_results if item.graph_path_count > 0),
         source_page_alias_offsets=normalized_page_alias_offsets,
         cases=tuple(case_results),
     )

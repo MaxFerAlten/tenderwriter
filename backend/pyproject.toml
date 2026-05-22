@@ -120,3 +120,6 @@ ignore = [
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+markers = [
+  "live_llm: requires running backend + llama-tender + Toscana fixture",
+]

@@ -1,4 +1,4 @@
-"""In-memory inference ledger for tender RAG searches."""
+"""Inference accumulator ledger for multi-pass tender retrieval."""
 
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ class InferenceStep:
 
 
 class TenderInferenceAccumulator:
-    def __init__(self, tender_id: int | None, user_query: str, language: str = "it"):
+    def __init__(self, tender_id: int | None, user_query: str, language: str = "it") -> None:
         self.tender_id = tender_id
         self.user_query = user_query
         self.language = language
@@ -108,6 +108,7 @@ class TenderInferenceAccumulator:
         self,
         key: str,
         label: str,
+        *,
         required: bool,
         query_variants: list[str],
     ) -> None:
@@ -119,8 +120,8 @@ class TenderInferenceAccumulator:
         )
 
     def add_evidence(self, facet_key: str, evidence: AccumulatedEvidence) -> None:
-        facet = self.facets[facet_key]
         self.evidence[evidence.evidence_id] = evidence
+        facet = self.facets[facet_key]
         if evidence.evidence_id not in facet.evidence_ids:
             facet.evidence_ids.append(evidence.evidence_id)
         if facet.status in {FacetStatus.PENDING, FacetStatus.MISSING}:
@@ -128,36 +129,36 @@ class TenderInferenceAccumulator:
         facet.confidence = max(facet.confidence, evidence.score)
 
     def add_fact(self, fact: AccumulatedFact) -> None:
-        facet = self.facets[fact.facet_key]
         existing = self.facts.get(fact.fact_key)
         if existing and existing.normalized_value != fact.normalized_value:
+            evidence_ids = sorted(set(existing.evidence_ids + fact.evidence_ids))
             self.contradictions.append(
                 {
                     "fact_key": fact.fact_key,
-                    "facet_key": fact.facet_key,
                     "old_value": existing.value,
                     "new_value": fact.value,
-                    "evidence_ids": sorted(set(existing.evidence_ids + fact.evidence_ids)),
+                    "facet_key": fact.facet_key,
+                    "evidence_ids": evidence_ids,
                 }
             )
-            facet.status = FacetStatus.CONFLICT
+            self.facets[fact.facet_key].status = FacetStatus.CONFLICT
             return
 
         self.facts[fact.fact_key] = fact
+        facet = self.facets[fact.facet_key]
         if fact.fact_key not in facet.fact_keys:
             facet.fact_keys.append(fact.fact_key)
         if facet.status != FacetStatus.CONFLICT:
             facet.status = FacetStatus.COVERED
-        facet.confidence = max(facet.confidence, fact.confidence)
+            facet.missing_reason = None
 
     def add_relation(self, facet_key: str, relation: AccumulatedRelation) -> None:
-        facet = self.facets[facet_key]
         self.relations[relation.relation_id] = relation
+        facet = self.facets[facet_key]
         if relation.relation_id not in facet.relation_ids:
             facet.relation_ids.append(relation.relation_id)
         if facet.status in {FacetStatus.PENDING, FacetStatus.MISSING}:
             facet.status = FacetStatus.PARTIAL
-        facet.confidence = max(facet.confidence, relation.confidence)
 
     def add_step(self, step: InferenceStep) -> None:
         self.steps.append(step)
@@ -178,7 +179,7 @@ class TenderInferenceAccumulator:
             if facet.status
             in {FacetStatus.COVERED, FacetStatus.PARTIAL, FacetStatus.NOT_APPLICABLE}
         ]
-        return len(covered) / len(required)
+        return round(len(covered) / len(required), 4)
 
     def missing_required_facets(self) -> list[FacetState]:
         return [
@@ -187,9 +188,43 @@ class TenderInferenceAccumulator:
             if facet.required and facet.status in {FacetStatus.PENDING, FacetStatus.MISSING}
         ]
 
-    def is_ready_for_generation(self, min_coverage: float = 0.85) -> bool:
-        return (
-            self.coverage_score() >= min_coverage
-            and not self.missing_required_facets()
-            and not self.contradictions
+    def critical_missing(self) -> bool:
+        critical = {
+            "identification",
+            "amounts",
+            "duration",
+            "deadlines",
+            "requirements",
+            "sla_penalties",
+        }
+        return any(
+            self.facets[key].status in {FacetStatus.PENDING, FacetStatus.MISSING}
+            for key in critical
+            if key in self.facets
         )
+
+    def is_ready_for_generation(self, min_coverage: float = 0.85) -> bool:
+        return self.coverage_score() >= min_coverage and not self.critical_missing()
+
+    def coverage_payload(self) -> dict[str, Any]:
+        return {
+            "score": self.coverage_score(),
+            "facets": [
+                {
+                    "key": facet.key,
+                    "label": facet.label,
+                    "status": facet.status.value,
+                    "required": facet.required,
+                    "confidence": facet.confidence,
+                    "evidence_count": len(facet.evidence_ids),
+                    "fact_count": len(facet.fact_keys),
+                    "relation_count": len(facet.relation_ids),
+                    "missing_reason": facet.missing_reason,
+                }
+                for facet in self.facets.values()
+            ],
+            "missing_required_facets": [
+                facet.key for facet in self.missing_required_facets()
+            ],
+            "contradictions": list(self.contradictions),
+        }

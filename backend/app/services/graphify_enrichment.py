@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from app.rag.graphify_adapter import (
     GraphifyRelationPolicy,
@@ -59,9 +60,14 @@ def build_graphify_enrichment_payload(
     relations: list[TenderGraphifyRelation] = []
     for link in graph.links:
         relation = map_graphify_link(link, graph.nodes, relation_policy)
-        if relation is None or relation.review_state == "audit_only":
+        if relation is None:
             continue
-
+        metadata: dict[str, Any] = {
+            **relation.metadata,
+            "tender_id": tender_id,
+            "document_id": document_id,
+            "source_document_ref": source_document_ref,
+        }
         relations.append(
             TenderGraphifyRelation(
                 source_id=relation.source_id,
@@ -75,15 +81,9 @@ def build_graphify_enrichment_payload(
                 active_for_retrieval=relation.active_for_retrieval,
                 source_file=relation.source_file,
                 source_location=relation.source_location,
-                metadata={
-                    **relation.metadata,
-                    "tender_id": tender_id,
-                    "document_id": document_id,
-                    "source_document_ref": source_document_ref,
-                },
+                metadata=metadata,
             )
         )
-
     return GraphifyEnrichmentPayload(
         tender_id=tender_id,
         document_id=document_id,

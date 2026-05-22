@@ -47,9 +47,9 @@ class GraphifyGraph:
 
 @dataclass(frozen=True, slots=True)
 class GraphifyRelationPolicy:
-    active_inferred_threshold: float = 0.85
+    active_inferred_threshold: float = 0.92
     review_inferred_threshold: float = 0.65
-    allow_ambiguous_audit: bool = True
+    allow_ambiguous_review: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,7 +71,6 @@ class TenderGraphifyRelation:
 RELATION_TYPE_MAPPING = {
     "contains": "MENTIONS",
     "references": "MENTIONS",
-    "mentions": "MENTIONS",
     "relates": "RELATED_TO",
     "related_to": "RELATED_TO",
     "conceptually_related_to": "RELATED_TO",
@@ -82,7 +81,6 @@ RELATION_TYPE_MAPPING = {
     "supports": "SUPPORTS",
     "requires": "REQUIRES",
     "implements": "SATISFIES",
-    "conflicts_with": "CONFLICTS_WITH",
 }
 
 
@@ -90,11 +88,11 @@ def _as_text(value: Any) -> str:
     return " ".join(str(value or "").split())
 
 
-def _as_int(value: Any) -> int | None:
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
+def _as_confidence(value: Any) -> GraphifyConfidence:
+    text = str(value or GraphifyConfidence.INFERRED.value).upper()
+    if text in GraphifyConfidence._value2member_map_:
+        return GraphifyConfidence(text)
+    return GraphifyConfidence.INFERRED
 
 
 def _as_float(value: Any, default: float) -> float:
@@ -104,11 +102,11 @@ def _as_float(value: Any, default: float) -> float:
         return default
 
 
-def _as_confidence(value: Any) -> GraphifyConfidence:
-    text = str(value or GraphifyConfidence.INFERRED.value).upper()
-    if text in GraphifyConfidence._value2member_map_:
-        return GraphifyConfidence(text)
-    return GraphifyConfidence.INFERRED
+def _as_int(value: Any) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def load_graphify_graph(path: str | Path) -> GraphifyGraph:
@@ -168,21 +166,10 @@ def _review_state(link: GraphifyLink, policy: GraphifyRelationPolicy) -> tuple[s
             return "active", True
         if link.confidence_score >= policy.review_inferred_threshold:
             return "review", False
-        return "audit_only", False
-    if policy.allow_ambiguous_audit:
-        return "audit_only", False
+        return "discard", False
+    if policy.allow_ambiguous_review:
+        return "review", False
     return "discard", False
-
-
-def _relation_provenance(
-    link: GraphifyLink,
-    source: GraphifyNode,
-    target: GraphifyNode,
-) -> tuple[str | None, str | None]:
-    return (
-        link.source_file or source.source_file or target.source_file,
-        link.source_location or source.source_location or target.source_location,
-    )
 
 
 def map_graphify_link(
@@ -199,12 +186,6 @@ def map_graphify_link(
     if review_state == "discard":
         return None
 
-    source_file, source_location = _relation_provenance(link, source, target)
-    missing_provenance = not source_file and not source_location
-    if active_for_retrieval and missing_provenance:
-        review_state = "review"
-        active_for_retrieval = False
-
     relation_type = RELATION_TYPE_MAPPING.get(link.relation.casefold(), "RELATED_TO")
     return TenderGraphifyRelation(
         source_id=source.id,
@@ -216,12 +197,11 @@ def map_graphify_link(
         confidence_score=link.confidence_score,
         review_state=review_state,
         active_for_retrieval=active_for_retrieval,
-        source_file=source_file,
-        source_location=source_location,
+        source_file=link.source_file or source.source_file or target.source_file,
+        source_location=link.source_location or source.source_location or target.source_location,
         metadata={
             "graphify_source": link.metadata or {},
             "source_node": source.metadata or {},
             "target_node": target.metadata or {},
-            "missing_provenance": missing_provenance,
         },
     )

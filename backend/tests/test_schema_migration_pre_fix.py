@@ -65,3 +65,21 @@ def test_init_db_no_longer_bootstraps_schema_opportunistically() -> None:
     assert "create_all" not in init_db_block
     assert "ALTER TABLE" not in init_db_block
     assert "IF NOT EXISTS" not in init_db_block
+
+
+def test_rag_inference_accumulator_migration_declares_trace_tables() -> None:
+    migration_path = (
+        MIGRATIONS_DIR / "versions" / "20260521_0015_rag_inference_accumulator.py"
+    )
+
+    assert migration_path.exists()
+    source = migration_path.read_text(encoding="utf-8")
+    for table_name in {
+        "rag_search_session",
+        "rag_search_facet_state",
+        "rag_search_evidence",
+        "rag_search_fact",
+        "rag_search_relation",
+        "rag_search_inference_step",
+    }:
+        assert table_name in source
