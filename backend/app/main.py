@@ -133,6 +133,7 @@ def create_app() -> FastAPI:
         content_library,
         data_explorer,
         gateway_admin,
+        graphfy_enrichment,
         ingestions,
         intelligence,
         kpi_admin,
@@ -177,6 +178,11 @@ def create_app() -> FastAPI:
     app.include_router(tasks_router, prefix="/api/tasks", tags=["Tasks"])
     app.include_router(data_explorer.router, prefix="/api/data-explorer", tags=["Data Explorer"])
     app.include_router(ingestions.router, prefix="/api/ingestions", tags=["Ingestion Monitor"])
+    app.include_router(
+        graphfy_enrichment.router,
+        prefix="/api/graphfy-enrichment",
+        tags=["Graphfy Enrichment"],
+    )
     app.include_router(intelligence.router, prefix="/api/intelligence", tags=["Intelligence"])
 
     @app.get("/health", tags=["Health"])

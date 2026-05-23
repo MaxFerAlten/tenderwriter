@@ -116,6 +116,11 @@ def _build_main_test_modules() -> tuple[dict[str, object], type]:
     fake_content_library = _router_module()
     fake_data_explorer = _router_module()
     fake_gateway_admin = _router_module()
+    fake_graphfy_enrichment = _router_module(
+        "/documents",
+        "/documents/{document_id}/runs",
+        "/runs/{run_id}",
+    )
     fake_kpi_admin = _router_module()
     fake_mattermost = _router_module()
     fake_onlyoffice = _router_module()
@@ -192,6 +197,7 @@ def _build_main_test_modules() -> tuple[dict[str, object], type]:
         "app.api.content_library": fake_content_library,
         "app.api.data_explorer": fake_data_explorer,
         "app.api.gateway_admin": fake_gateway_admin,
+        "app.api.graphfy_enrichment": fake_graphfy_enrichment,
         "app.api.kpi_admin": fake_kpi_admin,
         "app.api.mattermost": fake_mattermost,
         "app.api.observability": fake_observability,
@@ -277,6 +283,15 @@ class RouteRegistrationTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIn("/api/planningcoverage/config", paths)
         self.assertIn("/api/planningcoverage/test", paths)
+
+    def test_graphfy_enrichment_routes_are_registered(self) -> None:
+        with _load_main_module() as (main_module, _):
+            app = main_module.create_app()
+            paths = {route.path for route in app.routes}
+
+        self.assertIn("/api/graphfy-enrichment/documents", paths)
+        self.assertIn("/api/graphfy-enrichment/documents/{document_id}/runs", paths)
+        self.assertIn("/api/graphfy-enrichment/runs/{run_id}", paths)
 
     def test_lifespan_configures_lazy_rag_initialization(self) -> None:
         with _load_main_module() as (main_module, _):
