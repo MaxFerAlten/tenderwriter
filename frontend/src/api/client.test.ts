@@ -8,6 +8,7 @@ vi.mock('../auth/keycloak', () => keycloakMock);
 
 import {
     authApi,
+    graphfyEnrichmentApi,
     intelligenceApi,
     kpiAdminApi,
     observabilityApi,
@@ -1678,6 +1679,66 @@ describe('observabilityApi', () => {
                     notes: 'Start review from workspace',
                 }),
             })
+        );
+    });
+});
+
+
+describe('graphfyEnrichmentApi', () => {
+    beforeEach(() => {
+        storage.clear();
+        fetchMock.mockReset();
+        keycloakMock.getKeycloakToken.mockReset();
+        vi.stubGlobal('fetch', fetchMock);
+        vi.stubGlobal('localStorage', localStorageMock);
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+    });
+
+    it('lists graphfy enrichment documents', async () => {
+        localStorageMock.setItem('token', 'admin-token');
+        fetchMock.mockResolvedValue(
+            new Response(JSON.stringify({ feature_enabled: true, items: [] }), {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' },
+            })
+        );
+
+        const response = await graphfyEnrichmentApi.listDocuments();
+
+        expect(response.feature_enabled).toBe(true);
+        expect(fetchMock).toHaveBeenCalledWith(
+            '/api/graphfy-enrichment/documents',
+            expect.objectContaining({ method: 'GET' })
+        );
+    });
+
+    it('starts a graphfy enrichment run for one document', async () => {
+        fetchMock.mockResolvedValue(
+            new Response(JSON.stringify({
+                id: 9,
+                document_id: 123,
+                tender_id: 42,
+                status: 'queued',
+                stage: 'queued',
+                progress: 0,
+                relations_imported: 0,
+                metadata_json: {},
+            }), {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' },
+            })
+        );
+
+        const response = await graphfyEnrichmentApi.startRun(123);
+
+        expect(response.id).toBe(9);
+        expect(fetchMock).toHaveBeenCalledWith(
+            '/api/graphfy-enrichment/documents/123/runs',
+            expect.objectContaining({ method: 'POST' })
         );
     });
 });

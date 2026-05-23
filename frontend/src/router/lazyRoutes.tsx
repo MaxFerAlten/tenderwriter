@@ -14,6 +14,7 @@ const routeLoaders = {
     '/library': loadPage(() => import('../pages/ContentLibrary')),
     '/search': loadPage(() => import('../pages/Search')),
     '/ingestion': loadPage(() => import('../pages/IngestionMonitor')),
+    '/enrich-graphfy': loadPage(() => import('../pages/EnrichGraphfy')),
     '/tasks': loadPage(() => import('../pages/TaskManager')),
     '/observability-kpi': loadPage(() => import('../pages/ObservabilityKPI')),
     '/markov-state-process': loadPage(() => import('../pages/MarkovStateProcess')),
@@ -79,7 +80,14 @@ export function normalizeRoutePath(path: string): keyof typeof routeLoaders | nu
 export function getLikelyRoutePaths(role?: string | null): Array<keyof typeof routeLoaders> {
     const common: Array<keyof typeof routeLoaders> = ['/proposals', '/library', '/tasks'];
     if (role === 'admin') {
-        return [...common, '/observability-kpi', '/markov-state-process', '/monitor', '/planningcoverage'];
+        return [
+            ...common,
+            '/observability-kpi',
+            '/markov-state-process',
+            '/monitor',
+            '/planningcoverage',
+            '/enrich-graphfy',
+        ];
     }
     return common;
 }
@@ -112,6 +120,7 @@ export const ProposalEditorPage = lazyPage('/proposals');
 export const ContentLibraryPage = lazyPage('/library');
 export const SearchPage = lazyPage('/search');
 export const IngestionMonitorPage = lazyPage('/ingestion');
+export const EnrichGraphfyPage = lazyPage('/enrich-graphfy');
 export const TaskManagerPage = lazyPage('/tasks');
 export const ObservabilityKpiPage = lazyPage('/observability-kpi');
 export const MarkovStateProcessPage = lazyPage('/markov-state-process');

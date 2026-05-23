@@ -2458,6 +2458,56 @@ export const dataExplorerApi = {
         ),
 };
 
+export interface GraphfyRunSummary {
+    id: number;
+    document_id: number;
+    tender_id: number;
+    status: string;
+    stage: string;
+    progress: number;
+    minio_bucket: string | null;
+    minio_object_name: string | null;
+    graph_json_sha256: string | null;
+    relations_imported: number;
+    error_message: string | null;
+    created_at: string | null;
+    started_at: string | null;
+    completed_at: string | null;
+    metadata_json: Record<string, unknown>;
+}
+
+export interface GraphfyDocumentRow {
+    document_id: number;
+    filename: string;
+    tender_id: number;
+    tender_title: string | null;
+    ingestion_status: string;
+    ingestion_progress: number;
+    latest_run: GraphfyRunSummary | null;
+    can_start: boolean;
+    blocked_reason: string | null;
+}
+
+export interface GraphfyDocumentListResponse {
+    feature_enabled: boolean;
+    items: GraphfyDocumentRow[];
+}
+
+export const graphfyEnrichmentApi = {
+    listDocuments: async (): Promise<GraphfyDocumentListResponse> => {
+        return request<GraphfyDocumentListResponse>('/graphfy-enrichment/documents');
+    },
+    startRun: async (documentId: number): Promise<GraphfyRunSummary> => {
+        return request<GraphfyRunSummary>(
+            '/graphfy-enrichment/documents/' + documentId + '/runs',
+            { method: 'POST' },
+        );
+    },
+    getRun: async (runId: number): Promise<GraphfyRunSummary> => {
+        return request<GraphfyRunSummary>('/graphfy-enrichment/runs/' + runId);
+    },
+};
+
 export interface IngestionMonitorRecord {
     id: number;
     filename: string;

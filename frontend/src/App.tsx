@@ -11,6 +11,7 @@ import {
     LayoutDashboard,
     Library,
     LogOut,
+    Network,
     Play,
     Search,
     Server,
@@ -29,6 +30,7 @@ import {
     ComponentsPage,
     ContentLibraryPage,
     DashboardPage,
+    EnrichGraphfyPage,
     DevelopmentsPage,
     ForgotPasswordPage,
     LoginPage,
@@ -61,6 +63,7 @@ const navItems = [
     { path: '/llmsetting', label: 'LLM Tuner', icon: Sliders, adminOnly: true },
     { path: '/planningcoverage', label: 'Planning Coverage', icon: ListChecks, adminOnly: true },
     { path: '/ingestion', label: 'Ingestion Monitor', icon: Activity },
+    { path: '/enrich-graphfy', label: 'Graphfy Enrich', icon: Network, adminOnly: true },
     { path: '/tasks', label: 'Task Manager', icon: Play },
     { path: '/tender-access', label: 'Tender Access', icon: Shield, adminOnly: true },
     { path: '/observability-kpi', label: 'Observability KPI', icon: BarChart3, adminOnly: true },
@@ -230,6 +233,7 @@ function App() {
                                 <Route path="/search" element={<SearchPage />} />
                                 <Route path="/intelligence" element={<TenderIntelligencePage />} />
                                 <Route path="/ingestion" element={<IngestionMonitorPage />} />
+                                <Route path="/enrich-graphfy" element={user.role === 'admin' ? <EnrichGraphfyPage /> : <Navigate to="/" />} />
                                 <Route path="/tasks" element={<TaskManagerPage />} />
                                 <Route path="/observability-kpi" element={user.role === 'admin' ? <ObservabilityKpiPage /> : <Navigate to="/" />} />
                                 <Route path="/observability-kpi/:tenderId" element={user.role === 'admin' ? <ObservabilityKpiPage /> : <Navigate to="/" />} />

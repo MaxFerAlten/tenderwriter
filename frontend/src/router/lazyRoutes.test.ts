@@ -26,6 +26,10 @@ describe('normalizeRoutePath', () => {
         expect(normalizeRoutePath('/planningcoverage')).toBe('/planningcoverage');
     });
 
+    it('normalizes graphfy enrichment admin route', () => {
+        expect(normalizeRoutePath('/enrich-graphfy')).toBe('/enrich-graphfy');
+    });
+
     it('returns null for unsupported paths', () => {
         expect(normalizeRoutePath('/unknown')).toBeNull();
         expect(normalizeRoutePath('')).toBeNull();
@@ -38,6 +42,15 @@ describe('getLikelyRoutePaths', () => {
     });
 
     it('extends likely routes for admin users', () => {
-        expect(getLikelyRoutePaths('admin')).toEqual(['/proposals', '/library', '/tasks', '/observability-kpi', '/markov-state-process', '/monitor', '/planningcoverage']);
+        expect(getLikelyRoutePaths('admin')).toEqual([
+            '/proposals',
+            '/library',
+            '/tasks',
+            '/observability-kpi',
+            '/markov-state-process',
+            '/monitor',
+            '/planningcoverage',
+            '/enrich-graphfy',
+        ]);
     });
 });
