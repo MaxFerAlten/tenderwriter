@@ -498,6 +498,44 @@ class PlanningCoverageDecontaminationTests(unittest.TestCase):
                 )
         get_planning_coverage_messages.cache_clear()
 
+    def test_planning_coverage_queries_cover_tender_factuality_fields(self) -> None:
+        from app.rag.localization import get_planning_coverage_messages
+
+        expected_terms = {
+            "it": {
+                "cig_lots": ("lotto 1", "oggetto lotto", "cig lotto"),
+                "amounts": ("valore globale stimato", "iva esclusa", "base di gara"),
+                "duration": ("accordo quadro", "contratti attuativi", "proroga"),
+                "scoring": ("criterio di aggiudicazione", "offerta economicamente"),
+                "platform": ("luogo di esecuzione", "nuts"),
+                "sla_penalties": ("penali", "garanzia", "tracciabilita"),
+                "documents": ("subappalto", "trattamento dati", "risoluzione"),
+            },
+            "en": {
+                "cig_lots": ("lot 1", "lot object", "cig per lot"),
+                "amounts": ("estimated global value", "vat excluded", "tender base"),
+                "duration": ("framework agreement", "implementation contracts", "extension"),
+                "scoring": ("award criterion", "most economically advantageous"),
+                "platform": ("execution place", "nuts"),
+                "sla_penalties": ("penalties", "guarantee", "traceability"),
+                "documents": ("subcontracting", "data processing", "termination"),
+            },
+        }
+        for lang, slots in expected_terms.items():
+            get_planning_coverage_messages.cache_clear()
+            msgs = get_planning_coverage_messages(lang)
+            for slot, tokens in slots.items():
+                flat = " ".join(
+                    (
+                        *msgs.slot_triggers.get(slot, ()),
+                        *msgs.slot_queries.get(slot, ()),
+                        *msgs.slot_evidence.get(slot, ()),
+                    )
+                ).casefold()
+                for token in tokens:
+                    self.assertIn(token, flat, msg=f"{lang}/{slot} missing {token!r}")
+        get_planning_coverage_messages.cache_clear()
+
 
 if __name__ == "__main__":
     unittest.main()
