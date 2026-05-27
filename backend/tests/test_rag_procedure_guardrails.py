@@ -2174,6 +2174,77 @@ class RagGuardrailBranchCoverageTests(unittest.TestCase):
         self.assertEqual(result.status, "PASS")
         self.assertEqual(result.failures, ())
 
+    def test_fact_sheet_treats_lot_scoped_cigs_as_distinct_values(self) -> None:
+        from app.rag.procedure_guardrails import build_fact_sheet
+
+        sheet = build_fact_sheet(
+            [
+                {
+                    "text": (
+                        "Lotto 1 - servizi applicativi - CIG A123456789. "
+                        "Lotto 2 - servizi applicativi - CIG B123456789."
+                    ),
+                    "metadata": {"chunk_index": 1},
+                }
+            ],
+            query="riassumi la gara con CIG e lotti",
+        )
+
+        self.assertEqual(sheet.cigs, ("A123456789", "B123456789"))
+        self.assertEqual(
+            sheet.scoped_cigs,
+            ("Lotto 1: CIG A123456789", "Lotto 2: CIG B123456789"),
+        )
+        self.assertNotIn("cig", sheet.conflicts)
+        self.assertEqual(sheet.status, FactStatus.VERIFIED)
+
+    def test_fact_sheet_keeps_cig_conflict_for_same_lot_scope(self) -> None:
+        from app.rag.procedure_guardrails import build_fact_sheet
+
+        sheet = build_fact_sheet(
+            [
+                {
+                    "text": (
+                        "Lotto 1 - servizi applicativi - CIG A123456789. "
+                        "Lotto 1 - rettifica - CIG B123456789."
+                    ),
+                    "metadata": {"chunk_index": 1},
+                }
+            ],
+            query="riassumi la gara con CIG e lotti",
+        )
+
+        self.assertEqual(sheet.cigs, ("A123456789", "B123456789"))
+        self.assertIn("cig", sheet.conflicts)
+        self.assertEqual(sheet.status, FactStatus.CONFLICT)
+
+    def test_fact_sheet_qualifies_duration_roles_from_generic_tender_terms(self) -> None:
+        from app.rag.procedure_guardrails import build_fact_sheet
+
+        sheet = build_fact_sheet(
+            [
+                {
+                    "text": (
+                        "La durata dell'accordo quadro e di 36 mesi. "
+                        "E prevista una proroga di 12 mesi. "
+                        "I contratti attuativi possono avere durata fino a 48 mesi."
+                    ),
+                    "metadata": {"chunk_index": 2},
+                }
+            ],
+            query="riassumi durata accordo quadro e contratti attuativi",
+        )
+
+        self.assertEqual(sheet.durations, ("36 mesi", "12 mesi", "48 mesi"))
+        self.assertEqual(
+            sheet.scoped_durations,
+            (
+                "accordo quadro: 36 mesi",
+                "proroga/estensione: 12 mesi",
+                "contratto attuativo: 48 mesi",
+            ),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

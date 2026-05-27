@@ -87,6 +87,28 @@ _CORRUPT_MONEY_ARTIFACT_RE = re.compile(
 )
 _FALSE_MISSING_SENTENCE_RE = re.compile(r"[^.!?\n]+[.!?]?")
 _PARAGRAPH_SPLIT_RE = re.compile(r"\n\s*\n+")
+_LOT_SCOPE_RE = re.compile(
+    r"\b(?:lotto|lot)\s*(?:n\.?|numero|number|no\.?)?\s*(?P<id>[0-9]+[A-Za-z]?)\b",
+    re.IGNORECASE,
+)
+_SENTENCE_RE = re.compile(r"[^.!?\n]+[.!?]?")
+_DURATION_SCOPE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "accordo quadro",
+        re.compile(r"\b(?:accordo\s+quadro|framework\s+agreement)\b", re.IGNORECASE),
+    ),
+    (
+        "proroga/estensione",
+        re.compile(r"\b(?:proroga|estensione|extension|renewal)\b", re.IGNORECASE),
+    ),
+    (
+        "contratto attuativo",
+        re.compile(
+            r"\b(?:contratt[oi]\s+attuativ[oi]|implementation\s+contracts?)\b",
+            re.IGNORECASE,
+        ),
+    ),
+)
 
 # --- Locale-bound patterns: skeletons + Italian tokens compiled from the
 # guardrail-patterns asset by localization.get_guardrail_patterns. ---
@@ -141,12 +163,57 @@ def identity_re_for(
 
 
 @dataclass(frozen=True)
+class ScopedProtectedValue:
+    scope_key: str
+    scope_label: str
+    value: str
+
+    def render_cig(self) -> str:
+        return f"{self.scope_label}: CIG {self.value}"
+
+    def render_duration(self) -> str:
+        return f"{self.scope_label}: {self.value}"
+
+
+def _unique_scoped_values(
+    values: Sequence["ScopedProtectedValue"],
+) -> tuple["ScopedProtectedValue", ...]:
+    seen: set[tuple[str, str]] = set()
+    result: list[ScopedProtectedValue] = []
+    for value in values:
+        key = (value.scope_key, _canonical_token(value.value))
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(value)
+    return tuple(result)
+
+
+def _scoped_values_cover_all(
+    raw_values: Sequence[str],
+    scoped_values: Sequence["ScopedProtectedValue"],
+) -> bool:
+    if not raw_values or not scoped_values:
+        return False
+    raw = {_canonical_token(value) for value in raw_values}
+    scoped = {_canonical_token(value.value) for value in scoped_values}
+    if raw - scoped:
+        return False
+    by_scope: dict[str, set[str]] = {}
+    for value in scoped_values:
+        by_scope.setdefault(value.scope_key, set()).add(_canonical_token(value.value))
+    return all(len(values) == 1 for values in by_scope.values())
+
+
+@dataclass(frozen=True)
 class FactSheet:
     procedure_label: ProcedureLabel
     procedure_ids: tuple[str, ...] = ()
     cigs: tuple[str, ...] = ()
+    scoped_cigs: tuple[str, ...] = ()
     critical_days: tuple[str, ...] = ()
     durations: tuple[str, ...] = ()
+    scoped_durations: tuple[str, ...] = ()
     amounts: tuple[str, ...] = ()
     locations: tuple[str, ...] = ()
     percentages: tuple[str, ...] = ()
@@ -332,6 +399,80 @@ def _extract_location_values(text: str) -> tuple[str, ...]:
     return _unique(values)
 
 
+def _sentence_spans(text: str) -> tuple[tuple[int, int, str], ...]:
+    return tuple(
+        (m.start(), m.end(), m.group(0)) for m in _SENTENCE_RE.finditer(text or "")
+    )
+
+
+def _sentence_for_offset(
+    spans: tuple[tuple[int, int, str], ...],
+    offset: int,
+) -> str:
+    for start, end, sentence in spans:
+        if start <= offset <= end:
+            return sentence
+    return ""
+
+
+def _lot_scope_label(sentence: str, offset: int) -> str | None:
+    prefix = sentence[: max(offset, 0)]
+    matches = list(_LOT_SCOPE_RE.finditer(prefix))
+    if not matches:
+        matches = list(_LOT_SCOPE_RE.finditer(sentence))
+    if not matches:
+        return None
+    lot_id = matches[-1].group("id")
+    return f"Lotto {lot_id}"
+
+
+def _extract_scoped_cig_values(text: str) -> tuple[ScopedProtectedValue, ...]:
+    spans = _sentence_spans(text)
+    values: list[ScopedProtectedValue] = []
+    for match in _CIG_RE.finditer(text or ""):
+        sentence = _sentence_for_offset(spans, match.start())
+        scope = _lot_scope_label(sentence, sentence.find(match.group(0)))
+        if not scope:
+            continue
+        values.append(
+            ScopedProtectedValue(
+                scope_key=_canonical_token(scope),
+                scope_label=scope,
+                value=match.group(1),
+            )
+        )
+    return _unique_scoped_values(values)
+
+
+def _duration_scope_label(sentence: str) -> str | None:
+    for label, pattern in _DURATION_SCOPE_PATTERNS:
+        if pattern.search(sentence or ""):
+            return label
+    return None
+
+
+def _extract_scoped_duration_values(text: str) -> tuple[ScopedProtectedValue, ...]:
+    spans = _sentence_spans(text)
+    values: list[ScopedProtectedValue] = []
+    for pattern, unit in (
+        (_MONTH_RE, _repair_messages().unit_months),
+        (_YEAR_RE, _repair_messages().unit_years),
+    ):
+        for match in pattern.finditer(text or ""):
+            sentence = _sentence_for_offset(spans, match.start())
+            scope = _duration_scope_label(sentence)
+            if not scope:
+                continue
+            values.append(
+                ScopedProtectedValue(
+                    scope_key=_canonical_token(scope),
+                    scope_label=scope,
+                    value=f"{match.group(1)} {unit}",
+                )
+            )
+    return _unique_scoped_values(values)
+
+
 def _has_extractable_protected_fact(text: str) -> bool:
     return any(
         pattern.search(text)
@@ -405,8 +546,10 @@ def build_fact_sheet(
     source_ids: list[str] = []
     procedure_ids: list[str] = []
     cigs: list[str] = []
+    scoped_cigs: list[ScopedProtectedValue] = []
     critical_days: list[str] = []
     durations: list[str] = []
+    scoped_durations: list[ScopedProtectedValue] = []
     amounts: list[str] = []
     locations: list[str] = []
     percentages: list[str] = []
@@ -445,8 +588,10 @@ def build_fact_sheet(
         source_ids.append(_source_id(item, index))
         procedure_ids.extend(_extract_all(_PROCEDURE_ID_RE, text))
         cigs.extend(_extract_all(_CIG_RE, text))
+        scoped_cigs.extend(_extract_scoped_cig_values(text))
         critical_days.extend(_extract_day_values(text))
         durations.extend(_extract_duration_values(text))
+        scoped_durations.extend(_extract_scoped_duration_values(text))
         amounts.extend(_extract_all(_MONEY_RE, text))
         locations.extend(_extract_location_values(text))
         percentages.extend(_extract_percentage_values(text))
@@ -458,8 +603,14 @@ def build_fact_sheet(
     normalized_amounts = _unique(amounts)
     normalized_locations = _unique(locations)
     normalized_percentages = _unique(percentages)
+    normalized_scoped_cigs = _unique_scoped_values(scoped_cigs)
+    normalized_scoped_durations = _unique_scoped_values(scoped_durations)
     conflicts = (
-        *_detect_conflicts(normalized_cigs, "cig"),
+        *(
+            ()
+            if _scoped_values_cover_all(normalized_cigs, normalized_scoped_cigs)
+            else _detect_conflicts(normalized_cigs, "cig")
+        ),
         *_detect_conflicts(normalized_procedure_ids, "procedure_id"),
     )
     has_values = any(
@@ -485,8 +636,12 @@ def build_fact_sheet(
         procedure_label=procedure_label,
         procedure_ids=normalized_procedure_ids,
         cigs=normalized_cigs,
+        scoped_cigs=tuple(value.render_cig() for value in normalized_scoped_cigs),
         critical_days=normalized_days,
         durations=normalized_durations,
+        scoped_durations=tuple(
+            value.render_duration() for value in normalized_scoped_durations
+        ),
         amounts=normalized_amounts,
         locations=normalized_locations,
         percentages=normalized_percentages,
@@ -1267,12 +1422,34 @@ def fact_sheet_from_guarded_context(context: str) -> FactSheet | None:
         status = FactStatus(status_value)
     except ValueError:
         status = FactStatus.NOT_DETECTED
+
+    raw_cigs = values.get(em.fact_sheet_label_cig, "")
+    raw_durations = values.get(em.fact_sheet_label_duration, "")
+    parsed_cigs = (
+        _extract_all(_CIG_RE, raw_cigs) if raw_cigs not in empty_markers else ()
+    )
+    parsed_durations = (
+        _extract_duration_values(raw_durations)
+        if raw_durations not in empty_markers
+        else ()
+    )
+
     return FactSheet(
         procedure_label=values.get(em.fact_sheet_label_procedure, em.procedure_label_unattributed),
         procedure_ids=split_values(em.fact_sheet_label_procedure_id),
-        cigs=split_values(em.fact_sheet_label_cig, "CIG "),
+        cigs=parsed_cigs or split_values(em.fact_sheet_label_cig, "CIG "),
+        scoped_cigs=tuple(
+            part.strip()
+            for part in raw_cigs.split(", ")
+            if ":" in part and _CIG_RE.search(part)
+        ),
         critical_days=split_values(em.fact_sheet_label_critical_days),
-        durations=split_values(em.fact_sheet_label_duration),
+        durations=parsed_durations or split_values(em.fact_sheet_label_duration),
+        scoped_durations=tuple(
+            part.strip()
+            for part in raw_durations.split(", ")
+            if ":" in part and (_MONTH_RE.search(part) or _YEAR_RE.search(part))
+        ),
         amounts=split_values(em.fact_sheet_label_amounts),
         locations=split_values(em.fact_sheet_label_locations),
         percentages=split_values(em.fact_sheet_label_percentages),
