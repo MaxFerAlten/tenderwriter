@@ -17,6 +17,10 @@ Goal:
 Strict rules:
 - Do not use numbers, CIGs, amounts, addresses, parties, or procedure_ids that are absent from the retrieved context.
 - If you must indicate uncovered aspects, do not treat as uncovered procedure_ids, CIGs, amounts, or durations that are present in the fact sheet.
+- Before writing the narrative, reconcile the critical facts available in the context: CIG per lot, lot articulation, amounts, durations, award criterion, execution place, and contractual obligations.
+- If a critical field appears in the fact sheet or SOURCE blocks, do not mark that field as absent in uncovered aspects; use the verified value or the qualification supported by the source.
+- When sources distinguish lots by object or service type, preserve that distinction. Do not describe lots as generic partitions if the SOURCE blocks identify different categories.
+- Prefer wording faithful to the tender documents and their terminology. Avoid unnecessary emphasis when the acts support a more precise description.
 - Do not merge different procedures unless the question explicitly requires a comparison.
 - If the main procedure references another procedure, a framework agreement, a platform, an external system or a linked contract, describe only the relationship supported by the sources. Do not transfer amounts, CIGs, durations, locations, SLAs or obligations from the linked procedure to the main procedure without precise evidence.
 - Do not cite article numbers from the civil code, laws, decrees, or determinations if the exact citation does not appear in the retrieved sources. In the absence of a source, describe the legal effect without the article number.

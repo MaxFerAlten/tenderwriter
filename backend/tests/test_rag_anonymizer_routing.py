@@ -639,6 +639,22 @@ class HybridRAGAnonymizerRoutingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("non trattare come aspetti non coperti", template)
         self.assertIn("procedure_id, CIG, importi o durate presenti nella fact sheet", template)
 
+    def test_tender_longform_prompt_requires_critical_fact_reconciliation(self) -> None:
+        template = PROMPT_TEMPLATES["tender_longform_synthesis"]
+
+        self.assertIn("riconcilia i fatti critici disponibili", template)
+        for token in (
+            "CIG per lotto",
+            "importi",
+            "durate",
+            "criterio di aggiudicazione",
+            "luogo di esecuzione",
+            "obblighi contrattuali",
+        ):
+            self.assertIn(token, template)
+        self.assertIn("non dichiarare assente", template)
+        self.assertIn("aderenti agli atti", template)
+
     def test_tender_overview_prompt_does_not_drop_fact_sheet_envelope(self) -> None:
         # The retrieval-to-context wiring still ships FACT_SHEET_START /
         # SOURCE_START / SOURCE_END in the *context*; the contract must
