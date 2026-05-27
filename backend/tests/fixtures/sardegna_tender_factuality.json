@@ -1,0 +1,51 @@
+{
+    "query": "Sintetizza la procedura di gara con lotti, CIG, importi, durate, criterio e luogo di esecuzione.",
+    "chunks": [
+        {
+            "text": "La procedura aperta ai sensi dell'art. 71 del D.Lgs. 36/2023 e finalizzata alla stipula di accordi quadro per servizi di governo, sviluppo, evoluzione e gestione dei sistemi informativi della Regione, degli enti e agenzie regionali, del sistema sanitario e degli enti del territorio regionale.",
+            "metadata": {"chunk_index": 1, "page_number": 1}
+        },
+        {
+            "text": "La procedura e suddivisa in quattro lotti. Lotto 1 - servizi applicativi - CIG B9C7A857AE. Lotto 2 - servizi applicativi - CIG B9C7A86881. Lotto 3 - servizi di project management e governance - CIG B9C7A87954. Lotto 4 - servizi di project management e governance - CIG B9C7A88A27.",
+            "metadata": {"chunk_index": 2, "page_number": 2}
+        },
+        {
+            "text": "La base di gara complessiva e pari a euro 175.000.000,00 IVA esclusa. Il valore globale stimato e pari a euro 210.000.000,00 IVA esclusa. Il criterio di aggiudicazione e quello dell'offerta economicamente piu vantaggiosa.",
+            "metadata": {"chunk_index": 3, "page_number": 3}
+        },
+        {
+            "text": "Il luogo di esecuzione e Sardegna, codice NUTS ITG2. L'accordo quadro ha durata di 36 mesi, con possibile estensione di 12 mesi. I contratti attuativi possono avere durata fino a 48 mesi.",
+            "metadata": {"chunk_index": 4, "page_number": 4}
+        },
+        {
+            "text": "Lo schema di contratto attuativo disciplina corrispettivi, penali, garanzia dell'esatto adempimento, trasparenza, tracciabilita dei flussi finanziari, subappalto, risoluzione e trattamento dei dati personali.",
+            "metadata": {"chunk_index": 5, "page_number": 5}
+        }
+    ],
+    "expected": {
+        "cigs": ["B9C7A857AE", "B9C7A86881", "B9C7A87954", "B9C7A88A27"],
+        "scoped_cigs": [
+            "Lotto 1: CIG B9C7A857AE",
+            "Lotto 2: CIG B9C7A86881",
+            "Lotto 3: CIG B9C7A87954",
+            "Lotto 4: CIG B9C7A88A27"
+        ],
+        "durations": ["36 mesi", "12 mesi", "48 mesi"],
+        "scoped_durations": [
+            "accordo quadro: 36 mesi",
+            "proroga/estensione: 12 mesi",
+            "contratto attuativo: 48 mesi"
+        ],
+        "amounts": ["euro 175.000.000,00", "euro 210.000.000,00"]
+    },
+    "forbidden_in_production_python": [
+        "B9C7A857AE",
+        "B9C7A86881",
+        "B9C7A87954",
+        "B9C7A88A27",
+        "175.000.000",
+        "210.000.000",
+        "ITG2",
+        "Regione Autonoma della Sardegna"
+    ]
+}
