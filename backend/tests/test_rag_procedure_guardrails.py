@@ -2245,6 +2245,46 @@ class RagGuardrailBranchCoverageTests(unittest.TestCase):
             ),
         )
 
+    def test_engine_renders_scoped_cigs_without_conflict_marker(self) -> None:
+        engine = HybridRAGEngine()
+        sheet = FactSheet(
+            procedure_label="non_attribuibile",
+            cigs=("A123456789", "B123456789"),
+            scoped_cigs=("Lotto 1: CIG A123456789", "Lotto 2: CIG B123456789"),
+            status=FactStatus.VERIFIED,
+        )
+
+        rendered = engine._format_fact_sheet(sheet)
+        parsed = fact_sheet_from_guarded_context(rendered)
+
+        self.assertIn("cig: Lotto 1: CIG A123456789, Lotto 2: CIG B123456789", rendered)
+        self.assertNotIn("conflitto_rilevato", rendered)
+        self.assertIsNotNone(parsed)
+        assert parsed is not None
+        self.assertEqual(parsed.cigs, ("A123456789", "B123456789"))
+
+    def test_engine_renders_scoped_durations_with_raw_duration_validation_values(self) -> None:
+        engine = HybridRAGEngine()
+        sheet = FactSheet(
+            procedure_label="non_attribuibile",
+            durations=("36 mesi", "12 mesi", "48 mesi"),
+            scoped_durations=(
+                "accordo quadro: 36 mesi",
+                "proroga/estensione: 12 mesi",
+                "contratto attuativo: 48 mesi",
+            ),
+            status=FactStatus.VERIFIED,
+        )
+
+        rendered = engine._format_fact_sheet(sheet)
+        parsed = fact_sheet_from_guarded_context(rendered)
+
+        self.assertIn("accordo quadro: 36 mesi", rendered)
+        self.assertIn("contratto attuativo: 48 mesi", rendered)
+        self.assertIsNotNone(parsed)
+        assert parsed is not None
+        self.assertEqual(parsed.durations, ("36 mesi", "12 mesi", "48 mesi"))
+
 
 if __name__ == "__main__":
     unittest.main()

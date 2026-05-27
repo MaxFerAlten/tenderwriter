@@ -970,11 +970,18 @@ class HybridRAGEngine:
             conflict_key="procedure_id",
             conflicts=fact_sheet.conflicts,
         )
-        cigs = self._format_fact_sheet_values(
+        cigs = self._format_scoped_or_raw_fact_sheet_values(
             fact_sheet.cigs,
+            fact_sheet.scoped_cigs,
             conflict_key="cig",
             conflicts=fact_sheet.conflicts,
             prefix="CIG ",
+        )
+        durations = self._format_scoped_or_raw_fact_sheet_values(
+            fact_sheet.durations,
+            fact_sheet.scoped_durations,
+            conflict_key=None,
+            conflicts=fact_sheet.conflicts,
         )
         not_detected = messages.fact_sheet_value_not_detected
         no_conflicts = messages.fact_sheet_value_no_conflicts
@@ -987,8 +994,7 @@ class HybridRAGEngine:
                 f"{messages.fact_sheet_label_cig}: {cigs}",
                 f"{messages.fact_sheet_label_critical_days}: "
                 f"{', '.join(fact_sheet.critical_days) or not_detected}",
-                f"{messages.fact_sheet_label_duration}: "
-                f"{', '.join(fact_sheet.durations) or not_detected}",
+                f"{messages.fact_sheet_label_duration}: {durations}",
                 f"{messages.fact_sheet_label_amounts}: "
                 f"{', '.join(fact_sheet.amounts) or not_detected}",
                 f"{messages.fact_sheet_label_locations}: "
@@ -2914,6 +2920,19 @@ class HybridRAGEngine:
                 return messages.not_detected
             return ", ".join(f"{prefix}{value}" for value in values)
 
+        def scoped_or_missing(
+            raw_values: tuple[str, ...],
+            scoped_values: tuple[str, ...],
+            *,
+            conflict_key: str | None = None,
+            prefix: str = "",
+        ) -> str:
+            if conflict_key and conflict_key in fact_sheet.conflicts:
+                return messages.conflict_detected
+            if scoped_values:
+                return ", ".join(scoped_values)
+            return values_or_missing(raw_values, conflict_key=conflict_key, prefix=prefix)
+
         return "\n".join(
             [
                 BLOCKED_OUTPUT_MESSAGE,
@@ -2926,11 +2945,11 @@ class HybridRAGEngine:
                 f"- {messages.procedure_id_label}: "
                 f"{values_or_missing(fact_sheet.procedure_ids, conflict_key='procedure_id')}",
                 f"- {messages.cig_label}: "
-                f"{values_or_missing(fact_sheet.cigs, conflict_key='cig', prefix='CIG ')}",
+                f"{scoped_or_missing(fact_sheet.cigs, fact_sheet.scoped_cigs, conflict_key='cig', prefix='CIG ')}",
                 f"- {messages.critical_days_label}: "
                 f"{values_or_missing(fact_sheet.critical_days)}",
                 f"- {messages.duration_label}: "
-                f"{values_or_missing(fact_sheet.durations)}",
+                f"{scoped_or_missing(fact_sheet.durations, fact_sheet.scoped_durations)}",
                 f"- {messages.amounts_label}: "
                 f"{values_or_missing(fact_sheet.amounts)}",
                 f"- {messages.locations_label}: "
@@ -2955,6 +2974,31 @@ class HybridRAGEngine:
         if not values:
             return _ENGINE_MESSAGES.fact_sheet_value_not_detected
         return ", ".join(f"{prefix}{value}" for value in values)
+
+    def _format_scoped_or_raw_fact_sheet_values(
+        self,
+        raw_values: tuple[str, ...],
+        scoped_values: tuple[str, ...],
+        *,
+        conflict_key: str | None,
+        conflicts: tuple[str, ...],
+        prefix: str = "",
+    ) -> str:
+        if conflict_key and conflict_key in conflicts:
+            return self._format_fact_sheet_values(
+                raw_values,
+                conflict_key=conflict_key,
+                conflicts=conflicts,
+                prefix=prefix,
+            )
+        if scoped_values:
+            return ", ".join(scoped_values)
+        return self._format_fact_sheet_values(
+            raw_values,
+            conflict_key=conflict_key,
+            conflicts=conflicts,
+            prefix=prefix,
+        )
 
     def _effective_final_top_k(self, rag_query: RAGQuery) -> int:
         requested_top_k = rag_query.top_k or settings.rag_top_k_final
