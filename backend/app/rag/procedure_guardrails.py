@@ -176,8 +176,8 @@ class ScopedProtectedValue:
 
 
 def _unique_scoped_values(
-    values: Sequence["ScopedProtectedValue"],
-) -> tuple["ScopedProtectedValue", ...]:
+    values: Sequence[ScopedProtectedValue],
+) -> tuple[ScopedProtectedValue, ...]:
     seen: set[tuple[str, str]] = set()
     result: list[ScopedProtectedValue] = []
     for value in values:
@@ -191,7 +191,7 @@ def _unique_scoped_values(
 
 def _scoped_values_cover_all(
     raw_values: Sequence[str],
-    scoped_values: Sequence["ScopedProtectedValue"],
+    scoped_values: Sequence[ScopedProtectedValue],
 ) -> bool:
     if not raw_values or not scoped_values:
         return False
@@ -448,10 +448,11 @@ def _duration_scope_label(sentence: str, offset: int = 0) -> str | None:
     best: tuple[int, str] | None = None
     for label, pattern in _DURATION_SCOPE_PATTERNS:
         for m in pattern.finditer(sentence or ""):
-            if m.end() <= offset:
-                distance = offset - m.end()
-            else:
-                distance = (m.start() - offset) + 10_000
+            distance = (
+                offset - m.end()
+                if m.end() <= offset
+                else (m.start() - offset) + 10_000
+            )
             if best is None or distance < best[0]:
                 best = (distance, label)
     return best[1] if best is not None else None

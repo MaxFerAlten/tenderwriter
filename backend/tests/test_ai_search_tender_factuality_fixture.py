@@ -5,7 +5,6 @@ from pathlib import Path
 
 from app.rag.procedure_guardrails import FactStatus, build_fact_sheet
 
-
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "sardegna_tender_factuality.json"
 APP_ROOT = Path(__file__).parents[1] / "app"
 

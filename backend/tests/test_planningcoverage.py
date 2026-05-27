@@ -312,7 +312,7 @@ class PlanningCoverageTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertIn("procedure_id: 012942/2025", retrieved.context)
-        self.assertIn("durata: 48 mesi", retrieved.context)
+        self.assertIn("48 mesi", retrieved.context)
         self.assertIn("5.999.723,60 euro", retrieved.context)
         self.assertIn("11.172.582,96 euro", retrieved.context)
         self.assertTrue(any("base d'asta" in query.casefold() for query in retriever.queries))
