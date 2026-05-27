@@ -444,11 +444,17 @@ def _extract_scoped_cig_values(text: str) -> tuple[ScopedProtectedValue, ...]:
     return _unique_scoped_values(values)
 
 
-def _duration_scope_label(sentence: str) -> str | None:
+def _duration_scope_label(sentence: str, offset: int = 0) -> str | None:
+    best: tuple[int, str] | None = None
     for label, pattern in _DURATION_SCOPE_PATTERNS:
-        if pattern.search(sentence or ""):
-            return label
-    return None
+        for m in pattern.finditer(sentence or ""):
+            if m.end() <= offset:
+                distance = offset - m.end()
+            else:
+                distance = (m.start() - offset) + 10_000
+            if best is None or distance < best[0]:
+                best = (distance, label)
+    return best[1] if best is not None else None
 
 
 def _extract_scoped_duration_values(text: str) -> tuple[ScopedProtectedValue, ...]:
@@ -459,8 +465,13 @@ def _extract_scoped_duration_values(text: str) -> tuple[ScopedProtectedValue, ..
         (_YEAR_RE, _repair_messages().unit_years),
     ):
         for match in pattern.finditer(text or ""):
-            sentence = _sentence_for_offset(spans, match.start())
-            scope = _duration_scope_label(sentence)
+            sentence = ""
+            sentence_start = 0
+            for s, e, sent in spans:
+                if s <= match.start() <= e:
+                    sentence, sentence_start = sent, s
+                    break
+            scope = _duration_scope_label(sentence, match.start() - sentence_start)
             if not scope:
                 continue
             values.append(
