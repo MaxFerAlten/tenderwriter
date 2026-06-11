@@ -6,7 +6,7 @@ import os
 import sys
 import types
 import unittest
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import SimpleNamespace
 
 _TEST_ENV = {
@@ -113,6 +113,15 @@ class _SemanticChunker:
 @dataclass
 class _ChunkMetadata:
     document_id: int | None = None
+    tender_id: int | None = None
+    source_file: str = ""
+    source_document_ref: str = ""
+    filename: str = ""
+    section_title: str = ""
+    page_number: int | None = None
+    chunk_index: int = 0
+    doc_type: str = ""
+    extra: dict = field(default_factory=dict)
 
 
 @dataclass
