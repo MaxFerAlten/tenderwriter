@@ -152,3 +152,118 @@ class TestDuplicateSectionTitles:
         assert "first body" in sections["Requirements"]
         assert "second body" in sections["Requirements"]
         assert "first body" in full_text and "second body" in full_text
+
+
+class TestDeterministicPointIds:
+    def test_point_id_is_stable_for_same_chunk_identity(self):
+        from app.rag.dense_retriever import build_point_id
+
+        a = build_point_id({"document_id": 42, "doc_type": "tender", "chunk_index": 3})
+        b = build_point_id({"document_id": 42, "doc_type": "tender", "chunk_index": 3})
+        c = build_point_id({"document_id": 42, "doc_type": "proposal_section", "chunk_index": 3})
+        assert a == b
+        assert a != c
+
+    def test_point_id_random_without_document_identity(self):
+        from app.rag.dense_retriever import build_point_id
+
+        assert build_point_id({}) != build_point_id({})
+
+
+class _FakeScalars:
+    def __init__(self, items):
+        self._items = items
+
+    def all(self):
+        return self._items
+
+    def first(self):
+        return self._items[0] if self._items else None
+
+
+class _FakeResult:
+    def __init__(self, items):
+        self._items = items
+
+    def scalars(self):
+        return _FakeScalars(self._items)
+
+
+class _FakeStagingSession:
+    """Async-session stand-in: returns canned rows, records adds."""
+
+    def __init__(self, existing_runs=(), existing_candidates=()):
+        self.existing_runs = list(existing_runs)
+        self.existing_candidates = list(existing_candidates)
+        self.added = []
+
+    def add(self, obj):
+        self.added.append(obj)
+
+    async def flush(self):
+        for i, obj in enumerate(self.added):
+            if getattr(obj, "id", None) is None:
+                obj.id = 1000 + i
+
+    async def execute(self, stmt):
+        text = str(stmt).lower()
+        if "requirement_extraction_runs" in text:
+            return _FakeResult(self.existing_runs)
+        return _FakeResult(self.existing_candidates)
+
+
+class TestStagingIdempotency:
+    async def test_same_dedupe_key_reuses_existing_run(self):
+        from types import SimpleNamespace
+
+        from app.services.requirement_candidates import (
+            stage_extracted_requirement_candidates,
+        )
+
+        prior_run = SimpleNamespace(
+            id=5, tender_id=7, metadata_json={"dedupe_key": "task-abc"}, candidate_count=1
+        )
+        db = _FakeStagingSession(existing_runs=[prior_run])
+        run, staged = await stage_extracted_requirement_candidates(
+            db,
+            tender_id=7,
+            actor_id=None,
+            source_document_ref="ref",
+            filename="bando.pdf",
+            extraction_method="llm",
+            candidates=[{"summary": "Bidders must hold ISO 9001 certification."}],
+            dedupe_key="task-abc",
+        )
+        assert run is prior_run
+        assert not any(
+            type(obj).__name__ == "RequirementExtractionRun" for obj in db.added
+        ), "must not create a second extraction run for the same dedupe_key"
+
+
+class TestDomainEventIdempotency:
+    async def test_same_dedupe_key_skips_republish(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        from app.services.kpi_reason_engine import publish_domain_event
+
+        prior_event = SimpleNamespace(
+            id=3,
+            tender_id=7,
+            event_type="tender_document_ingested",
+            payload_json={"dedupe_key": "task-abc:tender_document_ingested"},
+        )
+        db = _FakeStagingSession(existing_runs=[], existing_candidates=[prior_event])
+        client = SimpleNamespace(publish_event=AsyncMock())
+
+        event = await publish_domain_event(
+            db,
+            tender_id=7,
+            event_type="tender_document_ingested",
+            payload={"document_id": 42},
+            dedupe_key="task-abc:tender_document_ingested",
+            client=client,
+        )
+        assert event is prior_event
+        client.publish_event.assert_not_called()
+        assert db.added == []

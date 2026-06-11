@@ -20,6 +20,21 @@ from app.rag.embedder import Embedder
 logger = structlog.get_logger()
 
 
+def build_point_id(metadata: dict) -> str:
+    """Deterministic Qdrant point id so task retries upsert, not duplicate.
+
+    Falls back to a random uuid when the chunk has no document identity.
+    """
+    document_id = metadata.get("document_id")
+    if document_id is None:
+        return str(uuid.uuid4())
+    doc_type = metadata.get("doc_type") or ""
+    chunk_index = metadata.get("chunk_index", 0)
+    return str(
+        uuid.uuid5(uuid.NAMESPACE_URL, f"tw://chunk/{doc_type}/{document_id}/{chunk_index}")
+    )
+
+
 @dataclass
 class DenseSearchResult:
     """A single result from dense vector search."""
@@ -123,7 +138,7 @@ class DenseRetriever:
         """
         full_name = f"{self.collection_prefix}{collection}"
         embeddings = self.embedder.embed_batch(texts)
-        point_ids = [str(uuid.uuid4()) for _ in texts]
+        point_ids = [build_point_id(metadata) for metadata in metadatas]
 
         points = [
             models.PointStruct(
