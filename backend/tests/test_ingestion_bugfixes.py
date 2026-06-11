@@ -46,4 +46,7 @@ class TestEnqueueAfterCommit:
             "index_document_task must surface a missing Document row as a "
             "retryable outcome instead of returning success."
         )
-        assert "self.retry" in source
+        not_found_pos = source.index('outcome == "not_found"')
+        assert "self.retry" in source[not_found_pos:], (
+            "the not_found branch must trigger self.retry"
+        )
