@@ -132,6 +132,7 @@ def index_document_task(self, document_id: int):
     import asyncio
     import os
     import tempfile
+    import uuid
 
     from minio import Minio
     from sqlalchemy import func, select
@@ -153,6 +154,10 @@ def index_document_task(self, document_id: int):
         apply_extracted_requirement_candidates,
         sync_tender_requirements_to_graph,
     )
+
+    # request.id is stable across retries of one delivery; the uuid fallback
+    # keeps eager-mode (tests) keys unique per invocation.
+    task_key = self.request.id or f"{document_id}-{uuid.uuid4().hex[:8]}"
 
     async def run(async_session):
         async with async_session() as db:
@@ -275,7 +280,7 @@ def index_document_task(self, document_id: int):
                             stats.get("requirement_extraction_method") or "heuristic_v1"
                         ),
                         candidates=requirement_candidates,
-                        dedupe_key=f"ingest:{self.request.id or document_id}",
+                        dedupe_key=f"ingest:{task_key}",
                         metadata={
                             "content_type": doc.mime_type,
                             "requirements_detected": stats.get("requirements_detected"),
@@ -359,6 +364,7 @@ def index_document_task(self, document_id: int):
                             filename=doc.filename,
                             stats=stats,
                         ),
+                        dedupe_key=f"ingest:{task_key}:tender_document_ingested",
                     )
 
                     await publish_domain_event(
@@ -372,7 +378,7 @@ def index_document_task(self, document_id: int):
                             extracted_candidates=requirement_candidates,
                             created_requirements=created_requirements,
                         ),
-                        dedupe_key=f"ingest:{self.request.id or document_id}:requirements_extracted",
+                        dedupe_key=f"ingest:{task_key}:requirements_extracted",
                     )
 
                     for event_type, payload in compliance_events:
@@ -382,7 +388,7 @@ def index_document_task(self, document_id: int):
                             actor_id=doc.uploaded_by,
                             event_type=event_type,
                             payload=payload,
-                            dedupe_key=f"ingest:{self.request.id or document_id}:{event_type}",
+                            dedupe_key=f"ingest:{task_key}:{event_type}",
                         )
                 else:
                     _update_document_ingestion_stage(

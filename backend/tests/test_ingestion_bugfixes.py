@@ -267,3 +267,16 @@ class TestDomainEventIdempotency:
         assert event is prior_event
         client.publish_event.assert_not_called()
         assert db.added == []
+
+    async def test_sync_wrapper_forwards_dedupe_key(self):
+        import inspect
+
+        from app.services.kpi_reason_engine import sync_tender_and_publish_event
+
+        signature = inspect.signature(sync_tender_and_publish_event)
+        assert "dedupe_key" in signature.parameters, (
+            "sync_tender_and_publish_event must accept and forward dedupe_key, "
+            "otherwise tender_document_ingested duplicates on Celery retries"
+        )
+        source = inspect.getsource(sync_tender_and_publish_event)
+        assert "dedupe_key=dedupe_key" in source

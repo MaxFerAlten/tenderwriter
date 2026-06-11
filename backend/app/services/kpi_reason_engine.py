@@ -1013,6 +1013,9 @@ async def publish_domain_event(
     This makes Celery task retries idempotent.
     """
 
+    # NOTE: O(N) scan over the tender's events; switch to a JSONB path
+    # filter (payload_json->>'dedupe_key') + functional index if run
+    # counts grow.
     if dedupe_key:
         existing = await db.execute(
             select(KpiDomainEvent).where(
@@ -1229,6 +1232,7 @@ async def sync_tender_and_publish_event(
     occurred_at: datetime | None = None,
     source: str = "tw-backend",
     client: KpiReasonEngineClient | None = None,
+    dedupe_key: str | None = None,
 ) -> tuple[KpiDomainEvent | None, KpiDomainEvent | None]:
     """Sync the latest tender snapshot and optionally emit a base domain event."""
 
@@ -1252,6 +1256,7 @@ async def sync_tender_and_publish_event(
             occurred_at=occurred_at,
             source=source,
             client=client,
+            dedupe_key=dedupe_key,
         )
 
     return sync_event, domain_event

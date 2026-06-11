@@ -54,6 +54,9 @@ async def stage_extracted_requirement_candidates(
     makes Celery task retries idempotent.
     """
 
+    # NOTE: O(N) scan over the tender's runs; switch to a JSONB path
+    # filter (metadata_json->>'dedupe_key') + functional index if run
+    # counts grow.
     if dedupe_key:
         existing = await db.execute(
             select(RequirementExtractionRun).where(
