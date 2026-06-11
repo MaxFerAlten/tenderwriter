@@ -22,7 +22,9 @@ for key, value in _TEST_ENV.items():
     os.environ.setdefault(key, value)
 
 
-if "pydantic_settings" not in sys.modules:
+try:  # Prefer the real packages when installed.
+    import pydantic_settings  # noqa: F401
+except ImportError:
     fake_pydantic_settings = types.ModuleType("pydantic_settings")
 
     class _BaseSettings:
@@ -43,7 +45,9 @@ if "pydantic_settings" not in sys.modules:
     fake_pydantic_settings.BaseSettings = _BaseSettings
     sys.modules["pydantic_settings"] = fake_pydantic_settings
 
-if "pydantic" not in sys.modules:
+try:
+    import pydantic  # noqa: F401
+except ImportError:
     fake_pydantic = types.ModuleType("pydantic")
 
     def _model_validator(*args, **kwargs):
