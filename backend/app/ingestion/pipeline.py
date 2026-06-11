@@ -432,6 +432,8 @@ class IngestionPipeline:
                 status="started",
                 detail="Indexing chunks into dense and sparse retrieval stores.",
             )
+            # Scoped by doc_type: assumes Document.doc_type is immutable after
+            # creation; changing it without a scoped delete would orphan chunks.
             delete_existing = getattr(self.rag_engine, "delete_document_chunks", None)
             if callable(delete_existing):
                 await run_in_threadpool(delete_existing, document_id, "documents", doc_type)
@@ -935,14 +937,18 @@ Return as JSON:
             },
         )
 
-        delete_existing = getattr(self.rag_engine, "delete_document_chunks", None)
-        if callable(delete_existing):
-            await run_in_threadpool(delete_existing, document_id, "documents", doc_type)
-
         chunks = await run_in_threadpool(self.rag_engine.chunk_and_embed, text, chunk_meta)
         for chunk_index, chunk in enumerate(chunks):
             chunk.metadata.chunk_index = chunk_index
-        point_ids = await run_in_threadpool(self.rag_engine.index_chunks, chunks) if chunks else []
+
+        point_ids: list[str] = []
+        if chunks:
+            # Embed first, then swap: if embedding fails the previous version
+            # stays searchable. Only an index_chunks failure can now lose it.
+            delete_existing = getattr(self.rag_engine, "delete_document_chunks", None)
+            if callable(delete_existing):
+                await run_in_threadpool(delete_existing, document_id, "documents", doc_type)
+            point_ids = await run_in_threadpool(self.rag_engine.index_chunks, chunks)
 
         return {
             "status": "completed",
