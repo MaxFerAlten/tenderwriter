@@ -1232,6 +1232,7 @@ async def import_tender_document(
         tender_title=tender.title,
         tender_id=tender.id,
         filename=file.filename,
+        document_id=doc.id,
     )
 
     # Read file content to upload

@@ -18,10 +18,13 @@ def get_structured_minio_path(
     section_id: int = None,
     is_upload: bool = False,
     filename: str = None,
+    document_id: int | None = None,
 ) -> str:
     """Generate a structured MinIO path for documents, nested under user.
 
     The project folder is always based on the Tender (Project) info.
+    Uploads are namespaced by document_id so same-named files do not
+    overwrite each other.
     """
     project_folder = f"{sanitize_name(tender_title)}_{tender_id}"
     base_path = f"tenders/{sanitize_name(user_prefix)}/{project_folder}"
@@ -29,6 +32,8 @@ def get_structured_minio_path(
     if is_upload:
         folder = "uploaded"
         if filename:
+            if document_id is not None:
+                return f"{base_path}/{folder}/{document_id}/{filename}"
             return f"{base_path}/{folder}/{filename}"
         return f"{base_path}/{folder}"
 
@@ -39,7 +44,8 @@ def get_structured_minio_path(
 
 
 def get_tender_upload_path(
-    user_prefix: str, tender_title: str, tender_id: int, filename: str
+    user_prefix: str, tender_title: str, tender_id: int, filename: str,
+    document_id: int | None = None,
 ) -> str:
     """Generate a structured MinIO path for tender uploads (Legacy wrapper)."""
     return get_structured_minio_path(
@@ -48,4 +54,5 @@ def get_tender_upload_path(
         tender_id=tender_id,
         is_upload=True,
         filename=filename,
+        document_id=document_id,
     )

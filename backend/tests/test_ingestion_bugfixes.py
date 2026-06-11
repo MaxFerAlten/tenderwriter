@@ -50,3 +50,19 @@ class TestEnqueueAfterCommit:
         assert "self.retry" in source[not_found_pos:], (
             "the not_found branch must trigger self.retry"
         )
+
+
+class TestMinioKeyUniqueness:
+    def test_same_filename_same_tender_yields_distinct_object_keys(self):
+        from app.utils.naming import get_tender_upload_path
+
+        key_a = get_tender_upload_path(
+            user_prefix="mario", tender_title="Gara", tender_id=7,
+            filename="bando.pdf", document_id=101,
+        )
+        key_b = get_tender_upload_path(
+            user_prefix="mario", tender_title="Gara", tender_id=7,
+            filename="bando.pdf", document_id=102,
+        )
+        assert key_a != key_b
+        assert "bando.pdf" in key_a and "bando.pdf" in key_b
