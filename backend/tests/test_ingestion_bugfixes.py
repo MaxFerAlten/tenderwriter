@@ -135,3 +135,20 @@ class TestStableEntityIdScoping:
         assert _stable_entity_id("proj", "Alpha", scope=7) == _stable_entity_id(
             "proj", "Alpha", scope=7
         )
+
+
+class TestDuplicateSectionTitles:
+    def test_repeated_headings_keep_both_bodies(self):
+        from app.ingestion.pipeline import IngestionPipeline
+
+        pipeline = IngestionPipeline(_FakeEngineForIngestText())
+        elements = [
+            {"type": "Title", "text": "Requirements", "metadata": {}},
+            {"type": "Text", "text": "first body", "metadata": {}},
+            {"type": "Title", "text": "Requirements", "metadata": {}},
+            {"type": "Text", "text": "second body", "metadata": {}},
+        ]
+        full_text, sections = pipeline._structure_elements(elements)
+        assert "first body" in sections["Requirements"]
+        assert "second body" in sections["Requirements"]
+        assert "first body" in full_text and "second body" in full_text

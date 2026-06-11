@@ -816,14 +816,23 @@ class IngestionPipeline:
         current_section = "Introduction"
         current_section_parts: list[str] = []
 
+        def save_section(name: str, parts: list[str]) -> None:
+            if not parts:
+                return
+            body = "\n".join(parts)
+            # Repeated headings (e.g. two "Requirements" sections) append
+            # instead of overwriting, otherwise earlier content is lost.
+            if name in sections:
+                sections[name] = f"{sections[name]}\n{body}"
+            else:
+                sections[name] = body
+
         for elem in elements:
             text = elem.get("text", "")
             elem_type = elem.get("type", "Text")
 
             if elem_type in ("Title", "Header") and text:
-                # Save previous section
-                if current_section_parts:
-                    sections[current_section] = "\n".join(current_section_parts)
+                save_section(current_section, current_section_parts)
                 current_section = text
                 current_section_parts = []
 
@@ -831,9 +840,7 @@ class IngestionPipeline:
                 full_parts.append(text)
                 current_section_parts.append(text)
 
-        # Save last section
-        if current_section_parts:
-            sections[current_section] = "\n".join(current_section_parts)
+        save_section(current_section, current_section_parts)
 
         full_text = "\n\n".join(full_parts)
         return full_text, sections
