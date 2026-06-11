@@ -99,7 +99,8 @@ class _FakeGraphRetriever:
 
 class StableEntityIdTests(unittest.IsolatedAsyncioTestCase):
     def test_stable_entity_id_is_deterministic_sha1(self) -> None:
-        expected_digest = hashlib.sha1(b"acme project").hexdigest()[:16]
+        # Unscoped ids hash "<scope>|<name>" with an empty scope.
+        expected_digest = hashlib.sha1(b"|acme project").hexdigest()[:16]
         self.assertEqual(
             _stable_entity_id("proj", "Acme Project"), f"proj_{expected_digest}"
         )

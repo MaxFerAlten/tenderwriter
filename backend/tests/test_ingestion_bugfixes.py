@@ -119,3 +119,19 @@ class TestIngestTextReplacesAndKeepsMetadata:
         assert extra.get("proposal_id") == 9
         assert extra.get("section_id") == 42
         assert extra.get("source") == "onlyoffice"
+
+
+class TestStableEntityIdScoping:
+    def test_same_name_different_scope_gets_different_id(self):
+        from app.ingestion.pipeline import _stable_entity_id
+
+        id_t1 = _stable_entity_id("member", "Mario Rossi", scope=1)
+        id_t2 = _stable_entity_id("member", "Mario Rossi", scope=2)
+        assert id_t1 != id_t2
+
+    def test_same_name_same_scope_is_stable(self):
+        from app.ingestion.pipeline import _stable_entity_id
+
+        assert _stable_entity_id("proj", "Alpha", scope=7) == _stable_entity_id(
+            "proj", "Alpha", scope=7
+        )

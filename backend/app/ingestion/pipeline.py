@@ -51,11 +51,14 @@ def _extract_first_json_object(text: str) -> dict | None:
     return None
 
 
-def _stable_entity_id(prefix: str, name: object) -> str:
-    """Deterministic entity ID; built-in hash() is randomized per process."""
-    digest = hashlib.sha1(
-        str(name or "").strip().casefold().encode("utf-8")
-    ).hexdigest()[:16]
+def _stable_entity_id(prefix: str, name: object, scope: object = None) -> str:
+    """Deterministic entity ID; built-in hash() is randomized per process.
+
+    scope (tender or document id) prevents homonymous entities from
+    different tenders being MERGEd into one Neo4j node.
+    """
+    base = f"{str(scope or '').strip().casefold()}|{str(name or '').strip().casefold()}"
+    digest = hashlib.sha1(base.encode("utf-8")).hexdigest()[:16]
     return f"{prefix}_{digest}"
 
 
@@ -889,14 +892,19 @@ Return as JSON:
 
             # Add entities to the knowledge graph
             graph = self.rag_engine.graph_retriever
+            entity_scope = metadata.get("tender_id") or metadata.get("document_id")
 
             for project in entities.get("projects", []):
-                project.setdefault("id", _stable_entity_id("proj", project.get("name", "")))
+                project.setdefault(
+                    "id", _stable_entity_id("proj", project.get("name", ""), scope=entity_scope)
+                )
                 await graph.add_project(project)
                 entity_count += 1
 
             for member in entities.get("team_members", []):
-                member.setdefault("id", _stable_entity_id("member", member.get("name", "")))
+                member.setdefault(
+                    "id", _stable_entity_id("member", member.get("name", ""), scope=entity_scope)
+                )
                 await graph.add_team_member(member)
                 entity_count += 1
 
