@@ -63,7 +63,9 @@ except ImportError:
     fake_pydantic.Field = _field
     sys.modules["pydantic"] = fake_pydantic
 
-if "structlog" not in sys.modules:
+try:
+    import structlog  # noqa: F401
+except ImportError:
     fake_structlog = types.ModuleType("structlog")
 
     class _FakeLogger:
@@ -107,7 +109,9 @@ fake_extractor_module.extract_tender_participation_requirements = (
     _extract_tender_participation_requirements
 )
 
-if "fastapi.concurrency" not in sys.modules:
+try:
+    import fastapi.concurrency  # noqa: F401
+except ImportError:
     fake_fastapi = types.ModuleType("fastapi")
     fake_fastapi_concurrency = types.ModuleType("fastapi.concurrency")
 
