@@ -66,3 +66,5 @@ class TestMinioKeyUniqueness:
         )
         assert key_a != key_b
         assert "bando.pdf" in key_a and "bando.pdf" in key_b
+        assert "/uploaded/101/bando.pdf" in key_a
+        assert "/uploaded/102/bando.pdf" in key_b

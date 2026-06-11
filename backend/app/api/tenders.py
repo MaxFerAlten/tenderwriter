@@ -1231,7 +1231,7 @@ async def import_tender_document(
         user_prefix=user_prefix,
         tender_title=tender.title,
         tender_id=tender.id,
-        filename=file.filename,
+        filename=file.filename or "unknown",
         document_id=doc.id,
     )
 
