@@ -434,7 +434,7 @@ class IngestionPipeline:
             )
             delete_existing = getattr(self.rag_engine, "delete_document_chunks", None)
             if callable(delete_existing):
-                await run_in_threadpool(delete_existing, document_id)
+                await run_in_threadpool(delete_existing, document_id, "documents", doc_type)
             point_ids = await run_in_threadpool(self.rag_engine.index_chunks, chunks)
             await self._emit_progress(
                 progress_callback,
@@ -915,7 +915,7 @@ Return as JSON:
         """
         Ingest raw text (e.g., pasted content or content blocks).
 
-        Simpler pipeline: chunk → embed → index. No file parsing needed.
+        Simpler pipeline: delete previous version → chunk → embed → index.
         """
         metadata = metadata or {}
         metadata["document_id"] = document_id
@@ -928,7 +928,16 @@ Return as JSON:
             doc_type=doc_type,
             file_path=str(metadata.get("source_file") or ""),
             metadata=metadata,
+            extra={
+                key: value
+                for key, value in metadata.items()
+                if key not in ("document_id", "doc_type", "source_file")
+            },
         )
+
+        delete_existing = getattr(self.rag_engine, "delete_document_chunks", None)
+        if callable(delete_existing):
+            await run_in_threadpool(delete_existing, document_id, "documents", doc_type)
 
         chunks = await run_in_threadpool(self.rag_engine.chunk_and_embed, text, chunk_meta)
         for chunk_index, chunk in enumerate(chunks):

@@ -3341,16 +3341,18 @@ class HybridRAGEngine:
         self,
         document_id: int,
         collection: str = "documents",
+        doc_type: str | None = None,
     ) -> None:
         """Remove a document's chunks from dense and sparse indexes.
 
         Called before re-indexing so task retries and re-uploads do not
-        accumulate duplicate points in Qdrant.
+        accumulate duplicate points in Qdrant. doc_type scopes the delete
+        because sections/blocks/documents share the integer id namespace.
         """
         if not self._initialized or not self.dense_retriever or not self.sparse_retriever:
             raise RuntimeError("HybridRAG Engine not initialized yet.")
-        self.dense_retriever.delete_by_document(document_id, collection)
-        self.sparse_retriever.remove_by_document(document_id)
+        self.dense_retriever.delete_by_document(document_id, collection, doc_type=doc_type)
+        self.sparse_retriever.remove_by_document(document_id, doc_type=doc_type)
 
     def index_chunks(
         self,

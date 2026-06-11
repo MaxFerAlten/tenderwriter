@@ -68,3 +68,54 @@ class TestMinioKeyUniqueness:
         assert "bando.pdf" in key_a and "bando.pdf" in key_b
         assert "/uploaded/101/bando.pdf" in key_a
         assert "/uploaded/102/bando.pdf" in key_b
+
+
+class _FakeEngineForIngestText:
+    """Records delete/index calls; returns one chunk per call."""
+
+    def __init__(self):
+        self.delete_calls: list[tuple] = []
+        self.indexed_chunks: list = []
+
+    def chunk_and_embed(self, text, metadata):
+        from app.rag.chunker import TextChunk
+
+        return [TextChunk(text=text, metadata=metadata)]
+
+    def delete_document_chunks(self, document_id, collection="documents", doc_type=None):
+        self.delete_calls.append((document_id, doc_type))
+
+    def index_chunks(self, chunks, collection="documents"):
+        self.indexed_chunks.extend(chunks)
+        return [f"pid-{i}" for i in range(len(chunks))]
+
+
+class TestIngestTextReplacesAndKeepsMetadata:
+    async def test_ingest_text_deletes_previous_version_scoped_by_doc_type(self):
+        from app.ingestion.pipeline import IngestionPipeline
+
+        engine = _FakeEngineForIngestText()
+        pipeline = IngestionPipeline(engine)
+        await pipeline.ingest_text(
+            text="v1", document_id=42, doc_type="proposal_section",
+            metadata={"proposal_id": 9, "section_id": 42, "source": "onlyoffice"},
+        )
+        await pipeline.ingest_text(
+            text="v2", document_id=42, doc_type="proposal_section",
+            metadata={"proposal_id": 9, "section_id": 42, "source": "onlyoffice"},
+        )
+        assert engine.delete_calls == [(42, "proposal_section"), (42, "proposal_section")]
+
+    async def test_ingest_text_preserves_caller_metadata_in_chunk_extra(self):
+        from app.ingestion.pipeline import IngestionPipeline
+
+        engine = _FakeEngineForIngestText()
+        pipeline = IngestionPipeline(engine)
+        await pipeline.ingest_text(
+            text="hello", document_id=42, doc_type="proposal_section",
+            metadata={"proposal_id": 9, "section_id": 42, "source": "onlyoffice"},
+        )
+        extra = engine.indexed_chunks[0].metadata.extra
+        assert extra.get("proposal_id") == 9
+        assert extra.get("section_id") == 42
+        assert extra.get("source") == "onlyoffice"

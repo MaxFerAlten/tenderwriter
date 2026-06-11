@@ -38,7 +38,7 @@ class _OrderRecordingRagEngine:
     def chunk_and_embed(self, text: str, metadata: ChunkMetadata) -> list[TextChunk]:
         return [TextChunk(text=text, metadata=metadata)]
 
-    def delete_document_chunks(self, document_id: int) -> None:
+    def delete_document_chunks(self, document_id: int, collection: str = "documents", doc_type: str | None = None) -> None:
         self.events.append(("delete", document_id))
 
     def index_chunks(self, chunks: list[TextChunk]) -> list[str]:

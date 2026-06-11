@@ -268,23 +268,37 @@ class DenseRetriever:
         logger.debug("Dense search complete", query_len=len(query), results=len(search_results))
         return search_results
 
-    def delete_by_document(self, document_id: int, collection: str = "documents"):
-        """Delete all vectors associated with a specific document."""
+    def delete_by_document(
+        self,
+        document_id: int,
+        collection: str = "documents",
+        doc_type: str | None = None,
+    ):
+        """Delete all vectors associated with a specific document.
+
+        document_id alone is ambiguous: proposal sections and content
+        blocks are indexed with their own table ids. Pass doc_type to
+        avoid wiping another entity's chunks.
+        """
         full_name = f"{self.collection_prefix}{collection}"
+        must = [
+            models.FieldCondition(
+                key="document_id",
+                match=models.MatchValue(value=document_id),
+            )
+        ]
+        if doc_type is not None:
+            must.append(
+                models.FieldCondition(
+                    key="doc_type",
+                    match=models.MatchValue(value=doc_type),
+                )
+            )
         self.client.delete(
             collection_name=full_name,
-            points_selector=models.FilterSelector(
-                filter=models.Filter(
-                    must=[
-                        models.FieldCondition(
-                            key="document_id",
-                            match=models.MatchValue(value=document_id),
-                        )
-                    ]
-                )
-            ),
+            points_selector=models.FilterSelector(filter=models.Filter(must=must)),
         )
-        logger.info("Deleted vectors for document", document_id=document_id)
+        logger.info("Deleted vectors for document", document_id=document_id, doc_type=doc_type)
 
     async def shutdown(self):
         """Close the Qdrant client connection."""

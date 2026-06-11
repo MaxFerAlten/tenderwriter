@@ -232,12 +232,15 @@ class SparseRetriever:
                 return False
         return True
 
-    def remove_by_document(self, document_id: int):
+    def remove_by_document(self, document_id: int, doc_type: str | None = None):
         """Remove all chunks belonging to a specific document and rebuild."""
         new_texts = []
         new_metas = []
         for text, meta in zip(self._corpus_texts, self._corpus_metadata, strict=False):
-            if meta.get("document_id") != document_id:
+            same_doc = meta.get("document_id") == document_id and (
+                doc_type is None or meta.get("doc_type") == doc_type
+            )
+            if not same_doc:
                 new_texts.append(text)
                 new_metas.append(meta)
 
