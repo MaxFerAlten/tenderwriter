@@ -801,8 +801,7 @@ def test_graph_retriever_search_uses_parameter_dicts_for_neo4j_queries() -> None
             }
         ]
     )
-    requirement_session = _FakeSession([])
-    retriever._driver = _FakeDriver([project_session, member_session, requirement_session])
+    retriever._driver = _FakeDriver([project_session, member_session])
 
     results = asyncio.run(retriever.search("sanita", top_k=4))
 
@@ -811,12 +810,25 @@ def test_graph_retriever_search_uses_parameter_dicts_for_neo4j_queries() -> None
     assert project_session.run_calls[0]["kwargs"] == {}
     assert member_session.run_calls[0]["parameters"] == {"query": "sanita", "top_k": 4}
     assert member_session.run_calls[0]["kwargs"] == {}
-    assert requirement_session.run_calls[0]["parameters"]["keywords"] == ["sanita"]
-    assert requirement_session.run_calls[0]["parameters"]["limit"] == 4
     assert results[0].entity_type == "Project"
     assert "Sanita Digitale" in results[0].text
     assert results[1].entity_type == "TeamMember"
     assert "Laura Bianchi" in results[1].text
+
+    # search() only issues the requirement query behind tender/ontology
+    # filters, so exercise the parameter-dict contract directly.
+    requirement_session = _FakeSession([])
+    retriever._driver = _FakeDriver([requirement_session])
+
+    requirement_results = asyncio.run(retriever._search_requirements("sanita", 4, None))
+
+    assert requirement_results == []
+    assert requirement_session.run_calls[0]["parameters"] == {
+        "keywords": ["sanita"],
+        "limit": 4,
+        "tender_id": None,
+    }
+    assert requirement_session.run_calls[0]["kwargs"] == {}
 
 
 def test_register_handler_does_not_refresh_user_after_commit() -> None:

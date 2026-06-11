@@ -73,29 +73,30 @@ if "structlog" not in sys.modules:
     fake_structlog.get_logger = lambda *args, **kwargs: _FakeLogger()
     sys.modules["structlog"] = fake_structlog
 
-if "app.services.tender_document_requirement_extractor" not in sys.modules:
-    fake_extractor_module = types.ModuleType("app.services.tender_document_requirement_extractor")
+fake_extractor_module = types.ModuleType("app.services.tender_document_requirement_extractor")
 
-    class _FakeExtractionResult:
-        def __init__(self, candidates):
-            self.candidates = list(candidates or [])
-            self.extraction_method = "heuristic_v1"
-            self.warnings = []
-            self.requirement_scope = "general"
-            self.extractor_pipeline = "heuristic_fallback_v1"
 
-    async def _extract_tender_participation_requirements(
-        *,
-        fallback_candidates=None,
-        **kwargs,
-    ):
-        del kwargs
-        return _FakeExtractionResult(fallback_candidates)
+class _FakeExtractionResult:
+    def __init__(self, candidates):
+        self.candidates = list(candidates or [])
+        self.extraction_method = "heuristic_v1"
+        self.warnings = []
+        self.requirement_scope = "general"
+        self.extractor_pipeline = "heuristic_fallback_v1"
 
-    fake_extractor_module.extract_tender_participation_requirements = (
-        _extract_tender_participation_requirements
-    )
-    sys.modules["app.services.tender_document_requirement_extractor"] = fake_extractor_module
+
+async def _extract_tender_participation_requirements(
+    *,
+    fallback_candidates=None,
+    **kwargs,
+):
+    del kwargs
+    return _FakeExtractionResult(fallback_candidates)
+
+
+fake_extractor_module.extract_tender_participation_requirements = (
+    _extract_tender_participation_requirements
+)
 
 if "fastapi.concurrency" not in sys.modules:
     fake_fastapi = types.ModuleType("fastapi")
@@ -129,6 +130,16 @@ class _CapturingRagEngine:
 
 
 class IngestionChunkScopeTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        # Scope the fake extractor to each test; a module-level sys.modules
+        # install would leak into later test modules needing the real one.
+        extractor_patch = patch.dict(
+            sys.modules,
+            {"app.services.tender_document_requirement_extractor": fake_extractor_module},
+        )
+        extractor_patch.start()
+        self.addCleanup(extractor_patch.stop)
+
     async def test_ingest_file_groups_chunks_by_page_and_preserves_scope_metadata(self) -> None:
         rag_engine = _CapturingRagEngine()
         pipeline = IngestionPipeline(rag_engine)

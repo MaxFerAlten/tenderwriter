@@ -357,8 +357,15 @@ class HybridRAGEngine:
 
         await self.initialize()
 
-    async def initialize(self):
-        """Initialize all RAG components."""
+    async def initialize(self, bootstrap_sparse: bool = True):
+        """Initialize all RAG components.
+
+        Args:
+            bootstrap_sparse: rebuild the in-memory BM25 index from persisted
+                Qdrant payloads (full collection scan). Disable in short-lived
+                contexts (e.g. Celery ingestion tasks) where the sparse index
+                is never queried.
+        """
         if self._initialized:
             return
 
@@ -396,10 +403,11 @@ class HybridRAGEngine:
 
                 # Sparse retriever (BM25)
                 self.sparse_retriever = SparseRetriever()
-                try:
-                    self._bootstrap_sparse_retriever()
-                except Exception as e:
-                    logger.warning("Sparse retriever bootstrap failed", error=str(e))
+                if bootstrap_sparse:
+                    try:
+                        self._bootstrap_sparse_retriever()
+                    except Exception as e:
+                        logger.warning("Sparse retriever bootstrap failed", error=str(e))
 
                 # Graph retriever (Neo4j)
                 self.graph_retriever = GraphRetriever()
@@ -3328,6 +3336,21 @@ class HybridRAGEngine:
         if not self._initialized or not self.chunker:
             raise RuntimeError("HybridRAG Engine not initialized yet.")
         return self.chunker.chunk_text(text, metadata)
+
+    def delete_document_chunks(
+        self,
+        document_id: int,
+        collection: str = "documents",
+    ) -> None:
+        """Remove a document's chunks from dense and sparse indexes.
+
+        Called before re-indexing so task retries and re-uploads do not
+        accumulate duplicate points in Qdrant.
+        """
+        if not self._initialized or not self.dense_retriever or not self.sparse_retriever:
+            raise RuntimeError("HybridRAG Engine not initialized yet.")
+        self.dense_retriever.delete_by_document(document_id, collection)
+        self.sparse_retriever.remove_by_document(document_id)
 
     def index_chunks(
         self,

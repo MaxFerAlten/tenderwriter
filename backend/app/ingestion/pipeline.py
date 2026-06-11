@@ -51,6 +51,14 @@ def _extract_first_json_object(text: str) -> dict | None:
     return None
 
 
+def _stable_entity_id(prefix: str, name: object) -> str:
+    """Deterministic entity ID; built-in hash() is randomized per process."""
+    digest = hashlib.sha1(
+        str(name or "").strip().casefold().encode("utf-8")
+    ).hexdigest()[:16]
+    return f"{prefix}_{digest}"
+
+
 _REQUIREMENT_SECTION_KEYWORDS = (
     "requirements",
     "requirement",
@@ -424,6 +432,9 @@ class IngestionPipeline:
                 status="started",
                 detail="Indexing chunks into dense and sparse retrieval stores.",
             )
+            delete_existing = getattr(self.rag_engine, "delete_document_chunks", None)
+            if callable(delete_existing):
+                await run_in_threadpool(delete_existing, document_id)
             point_ids = await run_in_threadpool(self.rag_engine.index_chunks, chunks)
             await self._emit_progress(
                 progress_callback,
@@ -878,12 +889,12 @@ Return as JSON:
             graph = self.rag_engine.graph_retriever
 
             for project in entities.get("projects", []):
-                project.setdefault("id", f"proj_{hash(project.get('name', ''))}")
+                project.setdefault("id", _stable_entity_id("proj", project.get("name", "")))
                 await graph.add_project(project)
                 entity_count += 1
 
             for member in entities.get("team_members", []):
-                member.setdefault("id", f"member_{hash(member.get('name', ''))}")
+                member.setdefault("id", _stable_entity_id("member", member.get("name", "")))
                 await graph.add_team_member(member)
                 entity_count += 1
 

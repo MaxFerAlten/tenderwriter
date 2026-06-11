@@ -6,12 +6,13 @@ Background tasks for long-running operations.
 
 import asyncio
 import logging
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
 
 from sqlalchemy import delete, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.celery import celery_app
 from app.config import settings
@@ -52,6 +53,16 @@ def _build_stage_error_message(stage: str, error: object) -> str:
     return f"[{compact_stage}] {error}"
 
 
+def _empty_ingestion_failure_message(stats: object) -> str | None:
+    """Return a user-facing error when ingestion produced no content."""
+    if not isinstance(stats, dict) or stats.get("status") != "empty":
+        return None
+    return (
+        "No content could be extracted from the document; "
+        "the file may be empty, corrupted, or in an unsupported format."
+    )
+
+
 def _extract_text_from_structured_content(content: object) -> str:
     """Flatten TipTap-like content into plain text for safe PDF rendering."""
     if isinstance(content, str):
@@ -84,23 +95,32 @@ def _content_to_safe_pdf_html(content: object) -> str:
     )
 
 
-def get_async_session():
-    """Create a fresh async engine + session factory for Celery tasks.
+@asynccontextmanager
+async def task_db_sessionmaker():
+    """Yield a session factory bound to a task-scoped engine, disposed on exit.
 
     The module-level async_session_factory is bound to the FastAPI event loop.
     Inside a Celery worker, asyncio.run() creates a new loop, causing
     MissingGreenlet / 'attached to a different loop' errors.
-    We create an isolated engine per task invocation to avoid this.
+    We create an isolated engine per task invocation and dispose it on exit so
+    worker processes do not leak Postgres connections.
     """
-    from sqlalchemy.ext.asyncio import create_async_engine
-
     task_engine = create_async_engine(
         settings.database_url,
         echo=False,
         pool_size=5,
         max_overflow=2,
     )
-    return async_sessionmaker(task_engine, class_=AsyncSession, expire_on_commit=False)
+    try:
+        yield async_sessionmaker(task_engine, class_=AsyncSession, expire_on_commit=False)
+    finally:
+        await task_engine.dispose()
+
+
+async def _run_with_task_sessionmaker(fn):
+    """Run ``await fn(session_factory)`` inside a disposed-on-exit DB scope."""
+    async with task_db_sessionmaker() as session_factory:
+        return await fn(session_factory)
 
 
 @celery_app.task(bind=True, max_retries=3)
@@ -134,8 +154,7 @@ def index_document_task(self, document_id: int):
         sync_tender_requirements_to_graph,
     )
 
-    async def run():
-        async_session = get_async_session()
+    async def run(async_session):
         async with async_session() as db:
             # 1. Fetch Document and mark as PROCESSING
             result = await db.execute(
@@ -160,6 +179,7 @@ def index_document_task(self, document_id: int):
             await db.commit()
 
             tmp_path = None
+            engine = None
             try:
                 # 2. Download from MinIO
                 minio_client = Minio(
@@ -188,7 +208,7 @@ def index_document_task(self, document_id: int):
 
                 # 3. Process with IngestionPipeline
                 engine = HybridRAGEngine()
-                await engine.initialize()
+                await engine.initialize(bootstrap_sparse=False)
                 pipeline = IngestionPipeline(engine)
 
                 async def persist_pipeline_stage(event: dict) -> None:
@@ -220,6 +240,24 @@ def index_document_task(self, document_id: int):
                 if os.path.exists(tmp_path):
                     os.remove(tmp_path)
                     tmp_path = None
+
+                empty_failure = _empty_ingestion_failure_message(stats)
+                if empty_failure is not None:
+                    doc.ingestion_status = IngestionStatus.FAILED
+                    doc.error_message = _build_stage_error_message("parse", empty_failure)
+                    doc.ingestion_completed_at = func.now()
+                    _update_document_ingestion_stage(
+                        doc,
+                        stage="parse",
+                        status="failed",
+                        detail="Document parsing produced no indexable content.",
+                        error_message=empty_failure,
+                    )
+                    await db.commit()
+                    logger.warning(
+                        f"Document ingestion produced no content: document_id={document_id}"
+                    )
+                    return "no_content"
 
                 # 4. Tender specific Requirement Extraction + Graph + Rules
                 if doc.tender_id:
@@ -400,13 +438,18 @@ def index_document_task(self, document_id: int):
                     os.remove(tmp_path)
 
                 raise inner_e
+            finally:
+                if engine is not None:
+                    await engine.shutdown()
 
     try:
-        asyncio.run(run())
-        return {"status": "completed", "document_id": document_id}
+        outcome = asyncio.run(_run_with_task_sessionmaker(run))
     except Exception as e:
         logger.error(f"Document indexing failed: document_id={document_id}, error={e}")
         raise self.retry(exc=e, countdown=60) from e
+    if outcome == "no_content":
+        return {"status": "failed", "document_id": document_id, "reason": "no_content"}
+    return {"status": "completed", "document_id": document_id}
 
 
 @celery_app.task(bind=True, max_retries=0)
@@ -435,9 +478,8 @@ def run_graphfy_enrichment_task(self, run_id: int):
     )
     from app.services.graphfy_enrichment_runs import mark_run_stage
 
-    async def run():
+    async def run(async_session):
         started_at = time.monotonic()
-        async_session = get_async_session()
         async with async_session() as db:
             result = await db.execute(
                 select(GraphfyEnrichmentRun)
@@ -589,7 +631,7 @@ def run_graphfy_enrichment_task(self, run_id: int):
                 await db.commit()
                 return {"status": "failed", "run_id": run_id, "error": str(exc)}
 
-    return asyncio.run(run())
+    return asyncio.run(_run_with_task_sessionmaker(run))
 
 
 @celery_app.task(bind=True, max_retries=2)
@@ -660,8 +702,7 @@ def export_proposal_pdf_task(self, proposal_id: int):
         from jinja2 import Environment, select_autoescape
         from weasyprint import HTML
 
-        async def run():
-            async_session = get_async_session()
+        async def run(async_session):
             async with async_session() as session:
                 from app.models import Proposal, ProposalSection
 
@@ -720,7 +761,7 @@ def export_proposal_pdf_task(self, proposal_id: int):
                 pdf_bytes = HTML(string=html_content).write_pdf()
                 return pdf_bytes
 
-        pdf_bytes = asyncio.run(run())
+        pdf_bytes = asyncio.run(_run_with_task_sessionmaker(run))
 
         logger.info("PDF exported successfully", proposal_id=proposal_id)
         return {"status": "completed", "proposal_id": proposal_id, "pdf_size": len(pdf_bytes)}
@@ -754,8 +795,7 @@ def cleanup_expired_otp():
     Periodic task to clean up expired OTP tokens.
     """
 
-    async def run():
-        async_session = get_async_session()
+    async def run(async_session):
         async with async_session() as session:
             from app.models import OTPToken
 
@@ -767,7 +807,7 @@ def cleanup_expired_otp():
             deleted = result.rowcount
             return {"status": "completed", "deleted_count": deleted}
 
-    result = asyncio.run(run())
+    result = asyncio.run(_run_with_task_sessionmaker(run))
     logger.info("Expired OTP cleanup completed", deleted_count=result["deleted_count"])
     return result
 
@@ -810,8 +850,7 @@ def run_rehearsal_task(self, rehearsal_run_id: int):
         RehearsalRunStatus,
     )
 
-    async def _execute():
-        async_session = get_async_session()
+    async def _execute(async_session):
         registry = build_default_tool_registry()
         service = TenderRehearsalService(registry)
         async with async_session() as db:
@@ -883,7 +922,7 @@ def run_rehearsal_task(self, rehearsal_run_id: int):
                 "kpi_summary_synced": getattr(run, "kpi_summary_sync_status", None),
             }
 
-    return asyncio.run(_execute())
+    return asyncio.run(_run_with_task_sessionmaker(_execute))
 
 
 @celery_app.task(bind=True, max_retries=0)
@@ -925,8 +964,7 @@ def run_proposal_writer_task(self, request_payload: dict):
         )
         return {"status": "invalid_request", "error": str(exc)}
 
-    async def _execute():
-        async_session = get_async_session()
+    async def _execute(async_session):
         registry = build_default_tool_registry()
         agent = ProposalWriterAgent(registry=registry, rag_engine=get_active_rag_engine())
         async with async_session() as db:
@@ -947,4 +985,4 @@ def run_proposal_writer_task(self, request_payload: dict):
                 **result.model_dump(),
             }
 
-    return asyncio.run(_execute())
+    return asyncio.run(_run_with_task_sessionmaker(_execute))

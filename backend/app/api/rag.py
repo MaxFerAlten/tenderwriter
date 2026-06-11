@@ -12,14 +12,14 @@ import json
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import UserResponse, get_current_user
 from app.api.tenders import check_tender_access
 from app.config import settings
 from app.db.database import get_db
-from app.models import AppSettings, SearchHistory, Tender
+from app.models import AppSettings, SearchHistory, Tender, TenderPermission
 from app.privacy_audit import persist_privacy_audit
 from app.privacy_policy import EffectivePrivacyPolicy, resolve_effective_privacy_policy
 from app.rag.engine import QueryMode, RAGQuery
@@ -818,6 +818,115 @@ async def analyze_requirements(
         "requirements": requirements,
         "count": len(requirements),
     }
+
+
+class ResolveTenderScopeRequest(BaseModel):
+    query: str
+    top_k: int = 3
+
+
+class TenderScopeCandidate(BaseModel):
+    tender_id: int
+    title: str
+    score: float
+    hit_count: int
+
+
+class ResolveTenderScopeResponse(BaseModel):
+    candidates: list[TenderScopeCandidate]
+
+
+@router.post("/resolve-tender-scope", response_model=ResolveTenderScopeResponse)
+async def resolve_tender_scope(
+    data: ResolveTenderScopeRequest,
+    request: Request,
+    current_user: UserResponse = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Suggest which tender a free-form query likely targets.
+
+    Runs a lightweight dense search across all chunks the user can access,
+    groups hits by tender_id, returns the top-N tenders ranked by aggregate
+    score. Used by the UI to prompt the user before issuing a global query.
+    """
+
+    query_text = (data.query or "").strip()
+    if not query_text:
+        return ResolveTenderScopeResponse(candidates=[])
+
+    accessible_query = select(Tender.id, Tender.title)
+    if current_user.role != "admin":
+        permitted_subq = select(TenderPermission.tender_id).where(
+            TenderPermission.user_id == current_user.id
+        )
+        accessible_query = accessible_query.where(
+            or_(
+                Tender.created_by == current_user.id,
+                Tender.id.in_(permitted_subq),
+            )
+        )
+    result = await db.execute(accessible_query)
+    accessible: dict[int, str] = {row.id: row.title for row in result}
+    if not accessible:
+        return ResolveTenderScopeResponse(candidates=[])
+
+    engine = request.app.state.rag_engine
+    if engine is None:
+        raise HTTPException(status_code=503, detail="RAG engine not initialized")
+    await engine.ensure_initialized()
+    if engine.dense_retriever is None:
+        raise HTTPException(status_code=503, detail="Dense retriever not available")
+
+    import logging as _logging
+    _log = _logging.getLogger(__name__)
+    hits = engine.dense_retriever.search(query_text, top_k=50)
+    _log.info(
+        "resolve_tender_scope hits=%d accessible=%s",
+        len(hits),
+        sorted(accessible.keys()),
+    )
+
+    aggregated: dict[int, dict] = {}
+    skipped_no_tid = 0
+    skipped_not_accessible = 0
+    for hit in hits:
+        meta = getattr(hit, "metadata", None) or {}
+        raw_tender_id = meta.get("tender_id")
+        try:
+            tid = int(raw_tender_id)
+        except (TypeError, ValueError):
+            skipped_no_tid += 1
+            continue
+        if tid not in accessible:
+            skipped_not_accessible += 1
+            continue
+        bucket = aggregated.setdefault(tid, {"score": 0.0, "hit_count": 0})
+        bucket["score"] += float(getattr(hit, "score", 0.0) or 0.0)
+        bucket["hit_count"] += 1
+    _log.info(
+        "resolve_tender_scope aggregated=%s skipped_no_tid=%d skipped_not_accessible=%d",
+        {k: v["hit_count"] for k, v in aggregated.items()},
+        skipped_no_tid,
+        skipped_not_accessible,
+    )
+
+    ranked = sorted(
+        aggregated.items(),
+        key=lambda item: (item[1]["score"], item[1]["hit_count"]),
+        reverse=True,
+    )
+    top = ranked[: max(1, data.top_k)]
+
+    candidates = [
+        TenderScopeCandidate(
+            tender_id=tid,
+            title=accessible[tid],
+            score=round(bucket["score"], 4),
+            hit_count=bucket["hit_count"],
+        )
+        for tid, bucket in top
+    ]
+    return ResolveTenderScopeResponse(candidates=candidates)
 
 
 @router.get("/health")
