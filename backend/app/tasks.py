@@ -165,7 +165,7 @@ def index_document_task(self, document_id: int):
             doc = result.scalar_one_or_none()
             if not doc:
                 logger.error(f"Document not found for processing: document_id={document_id}")
-                return
+                return "not_found"
 
             doc.ingestion_status = IngestionStatus.PROCESSING
             doc.error_message = None
@@ -447,6 +447,11 @@ def index_document_task(self, document_id: int):
     except Exception as e:
         logger.error(f"Document indexing failed: document_id={document_id}, error={e}")
         raise self.retry(exc=e, countdown=60) from e
+    if outcome == "not_found":
+        # Row may not be committed yet (enqueue raced the transaction).
+        raise self.retry(
+            exc=RuntimeError(f"Document {document_id} not found"), countdown=5
+        )
     if outcome == "no_content":
         return {"status": "failed", "document_id": document_id, "reason": "no_content"}
     return {"status": "completed", "document_id": document_id}

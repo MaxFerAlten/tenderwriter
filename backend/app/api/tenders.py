@@ -17,7 +17,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from minio import Minio
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -1254,20 +1254,26 @@ async def import_tender_document(
     doc.file_url = f"minio://{bucket_name}/{object_name}"
     await db.flush()
 
-    # 4. Enqueue Ingestion Task
+    # 4. Commit the Document first so the Celery worker can see the row,
+    # then enqueue. Enqueuing before commit loses the task when the worker
+    # outruns the transaction.
     from app.tasks import index_document_task
 
-    task = index_document_task.delay(doc.id)
+    doc_id = doc.id
+    await db.commit()
+
+    task = index_document_task.delay(doc_id)
 
     # 5. Save tracking information
-    doc.ingestion_job_id = task.id
-
+    await db.execute(
+        update(Document).where(Document.id == doc_id).values(ingestion_job_id=task.id)
+    )
     await db.commit()
 
     return {
         "message": "Document uploaded and ingestion queued successfully",
         "tender_id": tender_id,
-        "document_id": doc.id,
+        "document_id": doc_id,
         "task_id": task.id,
         "filename": file.filename,
         "status": "queued",
