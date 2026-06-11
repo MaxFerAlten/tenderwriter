@@ -275,6 +275,7 @@ def index_document_task(self, document_id: int):
                             stats.get("requirement_extraction_method") or "heuristic_v1"
                         ),
                         candidates=requirement_candidates,
+                        dedupe_key=f"ingest:{self.request.id or document_id}",
                         metadata={
                             "content_type": doc.mime_type,
                             "requirements_detected": stats.get("requirements_detected"),

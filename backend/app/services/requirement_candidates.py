@@ -44,8 +44,35 @@ async def stage_extracted_requirement_candidates(
     extraction_method: str,
     candidates: Sequence[dict[str, Any]],
     metadata: dict[str, Any] | None = None,
+    dedupe_key: str | None = None,
 ) -> tuple[RequirementExtractionRun, list[RequirementCandidate]]:
-    """Persist a staging snapshot of extracted candidates with provenance."""
+    """Persist a staging snapshot of extracted candidates with provenance.
+
+    If ``dedupe_key`` is supplied and a prior run for the same tender already
+    carries that key in its ``metadata_json``, the existing run and its
+    candidates are returned immediately without inserting duplicates.  This
+    makes Celery task retries idempotent.
+    """
+
+    if dedupe_key:
+        existing = await db.execute(
+            select(RequirementExtractionRun).where(
+                RequirementExtractionRun.tender_id == tender_id
+            )
+        )
+        for prior in existing.scalars().all():
+            prior_meta = prior.metadata_json or {}
+            if prior_meta.get("dedupe_key") == dedupe_key:
+                prior_candidates = await db.execute(
+                    select(RequirementCandidate).where(
+                        RequirementCandidate.extraction_run_id == prior.id
+                    )
+                )
+                return prior, list(prior_candidates.scalars().all())
+
+    run_metadata = dict(metadata or {})
+    if dedupe_key:
+        run_metadata["dedupe_key"] = dedupe_key
 
     raw_candidates = list(candidates)
     run = RequirementExtractionRun(
@@ -55,7 +82,7 @@ async def stage_extracted_requirement_candidates(
         filename=filename,
         extraction_method=str(extraction_method or "heuristic_v1"),
         candidate_count=0,
-        metadata_json=dict(metadata or {}),
+        metadata_json=run_metadata,
     )
     db.add(run)
     await db.flush()
