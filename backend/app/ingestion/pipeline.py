@@ -62,6 +62,20 @@ def _stable_entity_id(prefix: str, name: object, scope: object = None) -> str:
     return f"{prefix}_{digest}"
 
 
+def resolve_source_document_ref(*, metadata: dict, file_path: str) -> str:
+    """Stable citation ref: MinIO object name, else original filename, else path.
+
+    The local file_path is a worker temp file deleted after ingestion —
+    citations must not point at it when a durable ref exists.
+    """
+    return str(
+        metadata.get("source_document_ref")
+        or metadata.get("storage_object_name")
+        or metadata.get("original_filename")
+        or file_path
+    ).strip()
+
+
 _REQUIREMENT_SECTION_KEYWORDS = (
     "requirements",
     "requirement",
@@ -356,7 +370,9 @@ class IngestionPipeline:
                 generator=getattr(self.rag_engine, "generator", None),
                 document_text=full_text,
                 section_texts=section_texts,
-                source_document_ref=file_path,
+                source_document_ref=resolve_source_document_ref(
+                    metadata=metadata, file_path=file_path
+                ),
                 tender_id=metadata.get("tender_id") or document_id,
                 fallback_candidates=heuristic_candidates,
                 settings=settings,
@@ -986,12 +1002,9 @@ Return as JSON:
         from app.rag.chunker import ChunkMetadata
 
         original_filename = str(metadata.get("original_filename") or "").strip()
-        source_document_ref = str(
-            metadata.get("source_document_ref")
-            or metadata.get("storage_object_name")
-            or original_filename
-            or file_path
-        ).strip()
+        source_document_ref = resolve_source_document_ref(
+            metadata=metadata, file_path=file_path
+        )
 
         chunk_metadata = ChunkMetadata(
             document_id=document_id,

@@ -280,3 +280,22 @@ class TestDomainEventIdempotency:
         )
         source = inspect.getsource(sync_tender_and_publish_event)
         assert "dedupe_key=dedupe_key" in source
+
+
+class TestCitationProvenance:
+    def test_extractor_ref_prefers_minio_object_over_temp_path(self):
+        from app.ingestion.pipeline import resolve_source_document_ref
+
+        ref = resolve_source_document_ref(
+            metadata={
+                "source_document_ref": "tenders/mario/Gara_7/uploaded/42/bando.pdf",
+                "original_filename": "bando.pdf",
+            },
+            file_path="/tmp/tmpabc123.pdf",
+        )
+        assert ref == "tenders/mario/Gara_7/uploaded/42/bando.pdf"
+
+    def test_extractor_ref_falls_back_to_file_path(self):
+        from app.ingestion.pipeline import resolve_source_document_ref
+
+        assert resolve_source_document_ref(metadata={}, file_path="/tmp/x.pdf") == "/tmp/x.pdf"
