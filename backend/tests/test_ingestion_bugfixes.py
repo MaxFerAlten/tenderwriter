@@ -19,6 +19,11 @@ _TEST_ENV = {
 for key, value in _TEST_ENV.items():
     os.environ.setdefault(key, value)
 
+# Pin the real module at collection time: sibling rag suites install a fake
+# app.rag.dense_retriever via sys.modules.setdefault, which would otherwise
+# shadow build_point_id for the point-id tests when collected in the same run.
+import app.rag.dense_retriever  # noqa: E402, F401
+
 
 def _function_source(path: Path, func_name: str) -> str:
     tree = ast.parse(path.read_text())

@@ -24,6 +24,10 @@ _TEST_ENV = {
 for key, value in _TEST_ENV.items():
     os.environ.setdefault(key, value)
 
+# Pin the real module at collection time: sibling rag suites install a fake
+# app.rag.embedder via sys.modules.setdefault, which would otherwise shadow
+# get_embedder for the singleton test when collected in the same run.
+import app.rag.embedder  # noqa: E402, F401
 from app.ingestion.pipeline import IngestionPipeline, _stable_entity_id
 from app.rag.chunker import ChunkMetadata, TextChunk
 
