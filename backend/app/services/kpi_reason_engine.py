@@ -1003,8 +1003,27 @@ async def publish_domain_event(
     occurred_at: datetime | None = None,
     source: str = "tw-backend",
     client: KpiReasonEngineClient | None = None,
+    dedupe_key: str | None = None,
 ) -> KpiDomainEvent:
-    """Persist and deliver a canonical domain event to the KPI service."""
+    """Persist and deliver a canonical domain event to the KPI service.
+
+    If ``dedupe_key`` is supplied and a prior ``KpiDomainEvent`` for the same
+    tender + event_type already carries that key in its ``payload_json``, the
+    existing event is returned immediately without re-persisting or re-delivering.
+    This makes Celery task retries idempotent.
+    """
+
+    if dedupe_key:
+        existing = await db.execute(
+            select(KpiDomainEvent).where(
+                KpiDomainEvent.tender_id == tender_id,
+                KpiDomainEvent.event_type == event_type,
+            )
+        )
+        for prior in existing.scalars().all():
+            prior_payload = prior.payload_json or {}
+            if prior_payload.get("dedupe_key") == dedupe_key:
+                return prior
 
     occurred_at = _as_utc(occurred_at) or datetime.now(timezone.utc)
     envelope = build_domain_event_payload(
@@ -1014,6 +1033,8 @@ async def publish_domain_event(
         actor_id=actor_id,
         source=source,
     )
+    if dedupe_key:
+        envelope["dedupe_key"] = dedupe_key
     event = KpiDomainEvent(
         tender_id=tender_id,
         actor_id=actor_id,

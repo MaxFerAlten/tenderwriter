@@ -372,6 +372,7 @@ def index_document_task(self, document_id: int):
                             extracted_candidates=requirement_candidates,
                             created_requirements=created_requirements,
                         ),
+                        dedupe_key=f"ingest:{self.request.id or document_id}:requirements_extracted",
                     )
 
                     for event_type, payload in compliance_events:
@@ -381,6 +382,7 @@ def index_document_task(self, document_id: int):
                             actor_id=doc.uploaded_by,
                             event_type=event_type,
                             payload=payload,
+                            dedupe_key=f"ingest:{self.request.id or document_id}:{event_type}",
                         )
                 else:
                     _update_document_ingestion_stage(
