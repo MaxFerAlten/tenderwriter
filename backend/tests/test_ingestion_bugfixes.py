@@ -307,3 +307,30 @@ class TestCitationProvenance:
             metadata={"original_filename": "   "}, file_path="/tmp/t.pdf"
         )
         assert ref == "/tmp/t.pdf"
+
+
+class TestParserErrorClassification:
+    def test_parser_exception_raises_instead_of_returning_empty(self, monkeypatch):
+        import sys
+        import types as _types
+
+        import pytest as _pytest
+
+        from app.ingestion.pipeline import DocumentParsingError, IngestionPipeline
+
+        # Force the unstructured import to succeed but partitioning to blow up.
+        fake_partition_mod = _types.ModuleType("unstructured.partition.auto")
+
+        def _boom(**kwargs):
+            raise RuntimeError("simulated infra failure")
+
+        fake_partition_mod.partition = _boom
+        fake_unstructured = _types.ModuleType("unstructured")
+        fake_partition_pkg = _types.ModuleType("unstructured.partition")
+        monkeypatch.setitem(sys.modules, "unstructured", fake_unstructured)
+        monkeypatch.setitem(sys.modules, "unstructured.partition", fake_partition_pkg)
+        monkeypatch.setitem(sys.modules, "unstructured.partition.auto", fake_partition_mod)
+
+        pipeline = IngestionPipeline(_FakeEngineForIngestText())
+        with _pytest.raises(DocumentParsingError):
+            pipeline._parse_document("/tmp/whatever.docx")

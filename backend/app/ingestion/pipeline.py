@@ -26,6 +26,14 @@ from app.ingestion.document_quality import document_quality_metadata
 logger = structlog.get_logger()
 
 
+class DocumentParsingError(RuntimeError):
+    """Parser crashed on a readable file — infra/dependency error, not an empty doc.
+
+    Raised instead of returning [] so the Celery task retries and the
+    user sees the real failure stage instead of 'file may be empty'.
+    """
+
+
 def _extract_first_json_object(text: str) -> dict | None:
     """Extract the first valid JSON object from text containing mixed content.
 
@@ -690,7 +698,7 @@ class IngestionPipeline:
 
         except Exception as e:
             logger.error("Document parsing failed", error=str(e))
-            return []
+            raise DocumentParsingError(f"Document parsing failed: {e}") from e
 
     def _fallback_parse(self, file_path: str) -> list[dict]:
         """Fallback parser for when unstructured is not available."""
