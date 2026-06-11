@@ -71,7 +71,7 @@ def resolve_source_document_ref(*, metadata: dict, file_path: str) -> str:
     return str(
         metadata.get("source_document_ref")
         or metadata.get("storage_object_name")
-        or metadata.get("original_filename")
+        or str(metadata.get("original_filename") or "").strip()
         or file_path
     ).strip()
 

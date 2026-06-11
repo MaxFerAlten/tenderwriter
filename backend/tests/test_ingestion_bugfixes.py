@@ -299,3 +299,11 @@ class TestCitationProvenance:
         from app.ingestion.pipeline import resolve_source_document_ref
 
         assert resolve_source_document_ref(metadata={}, file_path="/tmp/x.pdf") == "/tmp/x.pdf"
+
+    def test_whitespace_only_filename_falls_back_to_file_path(self):
+        from app.ingestion.pipeline import resolve_source_document_ref
+
+        ref = resolve_source_document_ref(
+            metadata={"original_filename": "   "}, file_path="/tmp/t.pdf"
+        )
+        assert ref == "/tmp/t.pdf"
