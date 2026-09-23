@@ -11,6 +11,7 @@ import asyncio
 import uuid
 from dataclasses import dataclass
 
+import numpy as np
 import structlog
 from qdrant_client import QdrantClient, models
 
@@ -18,6 +19,11 @@ from app.config import settings
 from app.rag.embedder import Embedder
 
 logger = structlog.get_logger()
+
+# Qdrant rejects any request larger than service.max_request_size_mb (32MB
+# default) with an immediate 400 that httpx surfaces as WriteTimeout. 256
+# points × 768-dim vectors + text payload ≈ 4.5MB per request. See bug/001.md.
+QDRANT_UPSERT_BATCH_SIZE = 256
 
 
 def build_point_id(metadata: dict) -> str:
@@ -130,14 +136,30 @@ class DenseRetriever:
         texts: list[str],
         metadatas: list[dict],
         collection: str = "documents",
+        embeddings=None,
     ) -> list[str]:
         """
         Index a batch of text chunks into Qdrant.
 
         Returns a list of point IDs for each indexed chunk.
         """
+        if len(texts) != len(metadatas):
+            raise ValueError("Text and metadata count must match")
+        if not texts:
+            return []
+
+        if embeddings is None:
+            embeddings = self.embedder.embed_batch(texts)
+        embeddings = np.asarray(embeddings)
+        if embeddings.ndim != 2 or embeddings.shape[0] != len(texts):
+            raise ValueError("Embedding count must match text count")
+        if embeddings.shape[1] != self.embedder.dimension:
+            raise ValueError(
+                f"Embedding dimension {embeddings.shape[1]} does not match "
+                f"expected dimension {self.embedder.dimension}"
+            )
+
         full_name = f"{self.collection_prefix}{collection}"
-        embeddings = self.embedder.embed_batch(texts)
         point_ids = [build_point_id(metadata) for metadata in metadatas]
 
         points = [
@@ -151,12 +173,17 @@ class DenseRetriever:
             )
         ]
 
-        # Batch upsert (Qdrant handles batching internally)
-        self.client.upsert(collection_name=full_name, points=points)
+        for start in range(0, len(points), QDRANT_UPSERT_BATCH_SIZE):
+            self.client.upsert(
+                collection_name=full_name,
+                points=points[start : start + QDRANT_UPSERT_BATCH_SIZE],
+                wait=True,
+            )
         logger.info(
             "Indexed chunks into Qdrant",
             collection=full_name,
             count=len(points),
+            batches=-(-len(points) // QDRANT_UPSERT_BATCH_SIZE),
         )
 
         return point_ids

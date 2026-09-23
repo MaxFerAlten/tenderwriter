@@ -827,9 +827,25 @@ export interface PlanningCoverageTestResult {
     notes: string[];
 }
 
+export interface TenderScopeCandidate {
+    tender_id: number;
+    title: string;
+    score: number;
+    hit_count: number;
+}
+
+export interface ResolveTenderScopeResponse {
+    candidates: TenderScopeCandidate[];
+}
+
 export const ragApi = {
     query: (data: RAGQueryRequest, options: Pick<RequestOptions, 'signal'> = {}) =>
         request<RAGResponse>('/rag/query', { method: 'POST', body: data, signal: options.signal }),
+    resolveTenderScope: (query: string, top_k = 3) =>
+        request<ResolveTenderScopeResponse>('/rag/resolve-tender-scope', {
+            method: 'POST',
+            body: { query, top_k },
+        }),
     streamQuery: (data: RAGQueryRequest, options?: StreamRequestOptions) =>
         streamRequest('/rag/query', { ...data, stream: true }, options),
     getHistory: () => request<{ id: number, query: string, response: string, created_at: string }[]>('/rag/history'),

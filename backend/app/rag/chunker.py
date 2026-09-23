@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
 import structlog
 
@@ -37,6 +38,7 @@ class TextChunk:
 
     text: str
     metadata: ChunkMetadata
+    vector: Any | None = field(default=None, repr=False)
 
 
 class SemanticChunker:
@@ -103,6 +105,57 @@ class SemanticChunker:
 
         return self._semantic_chunk(sentences, metadata)
 
+    def chunk_inputs(
+        self,
+        inputs: list[tuple[str, ChunkMetadata]],
+    ) -> list[TextChunk]:
+        """Chunk all document inputs using document-level embedding batches."""
+
+        prepared: list[tuple[list[str], ChunkMetadata]] = []
+        all_sentences: list[str] = []
+        for text, metadata in inputs:
+            sentences = self._split_sentences(text)
+            if not sentences:
+                continue
+            prepared.append((sentences, metadata))
+            all_sentences.extend(sentences)
+
+        if not prepared:
+            return []
+
+        if self.embedder is None:
+            chunks = [
+                chunk
+                for sentences, metadata in prepared
+                for chunk in self._fixed_size_chunk(sentences, metadata)
+            ]
+        else:
+            sentence_embeddings = self.embedder.embed_batch(all_sentences)
+            chunks = []
+            offset = 0
+            for sentences, metadata in prepared:
+                end = offset + len(sentences)
+                if len(sentences) == 1:
+                    input_chunks = [TextChunk(text=sentences[0], metadata=metadata)]
+                else:
+                    input_chunks = self._semantic_chunk_with_embeddings(
+                        sentences,
+                        metadata,
+                        sentence_embeddings[offset:end],
+                    )
+                chunks.extend(input_chunks)
+                offset = end
+
+        for chunk_index, chunk in enumerate(chunks):
+            chunk.metadata.chunk_index = chunk_index
+
+        if self.embedder is not None and chunks:
+            final_embeddings = self.embedder.embed_batch([chunk.text for chunk in chunks])
+            for chunk, vector in zip(chunks, final_embeddings, strict=True):
+                chunk.vector = vector
+
+        return chunks
+
     def _semantic_chunk(
         self,
         sentences: list[str],
@@ -110,8 +163,16 @@ class SemanticChunker:
     ) -> list[TextChunk]:
         """Chunk using embedding similarity to detect topic shifts."""
 
-        # Embed all sentences in batch
         embeddings = self.embedder.embed_batch(sentences)
+        return self._semantic_chunk_with_embeddings(sentences, base_metadata, embeddings)
+
+    def _semantic_chunk_with_embeddings(
+        self,
+        sentences: list[str],
+        base_metadata: ChunkMetadata,
+        embeddings,
+    ) -> list[TextChunk]:
+        """Chunk sentences using embeddings already computed by the caller."""
 
         # Find split points by measuring similarity between consecutive sentences
         split_points: list[int] = []

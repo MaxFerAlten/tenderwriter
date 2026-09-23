@@ -29,5 +29,6 @@ fact_sheet_value_no_conflicts: nessuno
 fact_sheet_value_conflict_detected: conflitto_rilevato
 procedure_label_unattributed: non_attribuibile
 model_unavailable_fallback: Il modello e temporaneamente non disponibile. Mostro solo le fonti recuperate.
+inference_gap_no_evidence: Nessuna evidenza sufficiente dopo il primo retrieval.
 length_unit_lines: righe
 length_unit_words: parole

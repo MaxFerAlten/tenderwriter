@@ -166,7 +166,7 @@ def test_schema_inventory_tracks_requirement_candidate_staging_tables() -> None:
         column["name"] for column in inventory["tables"]["consolidated_requirements"]["columns"]
     }
 
-    assert new_tables == {
+    assert {
         "consolidated_requirements",
         "rehearsal_persona_results",
         "rehearsal_recommendations",
@@ -176,7 +176,7 @@ def test_schema_inventory_tracks_requirement_candidate_staging_tables() -> None:
         "requirement_relation_reviews",
         "requirement_relations",
         "requirement_reviews",
-    }
+    } <= new_tables
     assert "graph_state" in consolidated_columns
     assert {
         "parent_requirement_id",

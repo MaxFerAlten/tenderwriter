@@ -38,6 +38,7 @@ class _FakeAsyncSession:
         self.commit_count = 0
         self.refresh_calls: list[object] = []
         self.added_items: list[object] = []
+        self.executed: list[object] = []
 
     def add(self, instance: object) -> None:
         self.added_items.append(instance)
@@ -50,6 +51,9 @@ class _FakeAsyncSession:
 
     async def commit(self) -> None:
         self.commit_count += 1
+
+    async def execute(self, statement: object) -> None:
+        self.executed.append(statement)
 
     async def refresh(self, instance: object) -> None:
         self.refresh_calls.append(instance)
@@ -108,9 +112,10 @@ class TenderImportStagingTests(unittest.IsolatedAsyncioTestCase):
         doc = db.added_items[0]
         self.assertEqual(doc.filename, "rfp.pdf")
         self.assertEqual(doc.tender_id, 41)
-        self.assertEqual(doc.ingestion_job_id, "celery-abc-123")
         self.assertGreaterEqual(db.flush_count, 1)
-        self.assertGreaterEqual(db.commit_count, 1)
+        self.assertEqual(db.commit_count, 2)
+        self.assertEqual(len(db.executed), 1)
+        self.assertIn("celery-abc-123", db.executed[0].compile().params.values())
 
         fake_minio_client.put_object.assert_called_once()
         fake_task_module.index_document_task.delay.assert_called_once_with(999)

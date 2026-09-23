@@ -28,6 +28,11 @@ if TYPE_CHECKING:
 logger = structlog.get_logger()
 
 GRAPH_QUERY_TOKEN_RE = re.compile(r"[\wÀ-ÿ/.-]+", re.UNICODE)
+REQUIREMENT_QUERY_RE = re.compile(
+    r"\b(?:gara|bando|tender|rfp|appalto|procedura|requisit\w*|obblig\w*|"
+    r"certific\w*|compliance|qualific\w*)\b",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -581,7 +586,11 @@ class GraphRetriever:
             member_results = await self._search_team_members(query, top_k, filters)
             results.extend(member_results)
 
-        if tender_id_filter is not None or ontology_domains:
+        if (
+            tender_id_filter is not None
+            or ontology_domains
+            or REQUIREMENT_QUERY_RE.search(query)
+        ):
             requirement_results = await self._search_requirements(
                 query, top_k, filters, active_profiles=active_profiles
             )
@@ -713,9 +722,14 @@ class GraphRetriever:
         active_profiles: tuple[ProcedureProfile, ...] = (),
     ) -> list[str]:
         keywords: list[str] = []
-        for token in GRAPH_QUERY_TOKEN_RE.findall(str(query or "").casefold()):
-            normalized = token.strip(".,;:!?()[]{}")
-            if len(normalized) <= 3 or normalized in self._msgs.query_stopwords:
+        for token in GRAPH_QUERY_TOKEN_RE.findall(str(query or "")):
+            stripped = token.strip(".,;:!?()[]{}")
+            normalized = stripped.casefold()
+            is_acronym = len(stripped) >= 2 and stripped.isupper()
+            if (
+                (len(normalized) <= 3 and not is_acronym)
+                or normalized in self._msgs.query_stopwords
+            ):
                 continue
             if normalized not in keywords:
                 keywords.append(normalized)
@@ -852,7 +866,7 @@ class GraphRetriever:
         )
         cypher = """
         MATCH (s:GraphifyConcept)-[r:GRAPHIFY_RELATION]->(t:GraphifyConcept)
-        WHERE coalesce(r.active_for_retrieval, true) = true
+        WHERE r.active_for_retrieval = true
           AND (
             $tender_id IS NULL
             OR coalesce(toString(s.tender_id), toString(t.tender_id), "") = $tender_id
@@ -869,7 +883,7 @@ class GraphRetriever:
             cypher,
             {
                 "keywords": keywords,
-                "limit": max(top_k * 2, top_k),
+                "limit": top_k,
                 "tender_id": tender_id_filter,
             },
         )
@@ -906,13 +920,30 @@ class GraphRetriever:
         metadata_json = self._parse_graphify_metadata(relation.get("metadata_json"))
         confidence_score = self._as_float(relation.get("confidence_score"), default=0.75)
         tender_id = source.get("tender_id") or target.get("tender_id")
-        document_id = source.get("document_id") or target.get("document_id")
+        document_id = (
+            source.get("document_id")
+            or target.get("document_id")
+            or metadata_json.get("document_id")
+        )
         source_document_ref = (
             source.get("source_document_ref") or target.get("source_document_ref")
+            or metadata_json.get("source_document_ref")
+        )
+        source_file = (
+            source.get("source_file")
+            or target.get("source_file")
+            or relation.get("source_file")
+            or metadata_json.get("source_file")
+        )
+        source_location = (
+            source.get("source_location")
+            or target.get("source_location")
+            or relation.get("source_location")
+            or metadata_json.get("source_location")
         )
         metadata = {
             **metadata_json,
-            "source": "knowledge_graph",
+            "source": "graphify",
             "entity_type": "GraphifyRelation",
             "entity_id": relation.get("relation_uid"),
             "relation_uid": relation.get("relation_uid"),
@@ -928,15 +959,14 @@ class GraphRetriever:
             "tender_id": tender_id,
             "document_id": document_id,
             "source_document_ref": source_document_ref,
-            "source_file": source.get("source_file"),
-            "source_location": source.get("source_location")
-            or metadata_json.get("source_location"),
+            "source_file": source_file,
+            "source_location": source_location,
             "coverage_slot": self._graphify_relation_coverage_slot(
                 source_label,
                 relation_type,
                 target_label,
             ),
-            "has_provenance": bool(source_document_ref or source.get("source_file")),
+            "has_provenance": bool(source_document_ref or source_file),
         }
         text = (
             f"Graphify relation: {source_label} --{relation_type}--> {target_label}\n"
@@ -955,6 +985,8 @@ class GraphRetriever:
                     "type": relation_type,
                     "source": source_label,
                     "target": target_label,
+                    "confidence": relation.get("confidence"),
+                    "confidence_score": confidence_score,
                 }
             ],
         )

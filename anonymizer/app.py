@@ -6,10 +6,16 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request, Response, status
 import structlog
 
-from config import get_settings
-from engine import AnonymizerEngine
-from schemas import AnonymizeRequest, ConfigRequest, DeanonymizeRequest
-from vault import RedisVault
+try:
+    from .config import get_settings
+    from .engine import AnonymizerEngine
+    from .schemas import AnonymizeRequest, ConfigRequest, DeanonymizeRequest
+    from .vault import RedisVault
+except ImportError:  # Docker loads this file as a top-level module.
+    from config import get_settings
+    from engine import AnonymizerEngine
+    from schemas import AnonymizeRequest, ConfigRequest, DeanonymizeRequest
+    from vault import RedisVault
 
 logger = structlog.get_logger()
 

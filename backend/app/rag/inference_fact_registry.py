@@ -8,7 +8,9 @@ from dataclasses import dataclass
 
 from app.rag.inference_accumulator import AccumulatedEvidence, AccumulatedFact
 
-_CIG_RE = re.compile(r"\bCIG\s*([A-Z0-9]{8,})\b", re.IGNORECASE)
+_CIG_RE = re.compile(  # digit required: skip "CIG derivato" (bug/002.md)
+    r"\bCIG\s*((?=[A-Z0-9]*\d)[A-Z0-9]{8,})\b", re.IGNORECASE
+)
 _AMOUNT_RE = re.compile(r"(?:€|\beuro\b)\s*([\d.]+,\d{2})", re.IGNORECASE)
 _DURATION_RE = re.compile(r"\b(\d{1,3})\s*(giorni|mesi|anni)\b", re.IGNORECASE)
 

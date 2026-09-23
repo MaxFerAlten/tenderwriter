@@ -6,6 +6,7 @@ Async task queue using Redis as broker and result backend.
 
 from celery import Celery
 from celery.schedules import crontab
+from celery.signals import worker_process_init
 
 from app.config import settings
 
@@ -30,7 +31,20 @@ celery_app.conf.update(
     result_expires=86400,
     task_acks_late=True,
     task_reject_on_worker_lost=True,
+    task_routes={
+        "app.tasks.index_document_task": {
+            "queue": settings.ingestion_queue_name,
+            "routing_key": settings.ingestion_queue_name,
+        },
+    },
 )
+
+
+@worker_process_init.connect
+def _warm_ingestion_worker_process(**_kwargs) -> None:
+    from app.ingestion.worker import warm_ingestion_worker
+
+    warm_ingestion_worker()
 
 celery_app.conf.beat_schedule = {
     "cleanup-old-documents": {

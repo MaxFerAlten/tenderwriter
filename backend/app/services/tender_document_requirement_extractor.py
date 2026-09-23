@@ -113,8 +113,8 @@ async def extract_tender_participation_requirements(
             document_text=document_text,
             section_texts=section_texts,
             source_document_ref=source_document_ref,
-            max_sections=getattr(settings, "requirement_extraction_llm_v2_max_sections", 12),
-            max_tokens=getattr(settings, "requirement_extraction_llm_v2_max_tokens", 2048),
+            max_sections=getattr(settings, "requirement_extraction_llm_v2_max_sections", 6),
+            max_tokens=getattr(settings, "requirement_extraction_llm_v2_max_tokens", 1024),
             template_name="participation_requirement_extractor_v1",
             candidate_annotations={
                 "requirement_scope": PARTICIPATION_REQUIREMENT_SCOPE,

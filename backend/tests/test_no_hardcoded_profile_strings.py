@@ -60,19 +60,19 @@ def find_offenders(path) -> list[tuple[str, int, str]]:
     # 2. No module-level string-collection constants (the old
     #    _OSCAT_ANCHORS / _SCT_ANCHORS shape).
     for n in tree.body:
-        if isinstance(n, ast.Assign) and isinstance(
-            n.value, (ast.Tuple, ast.List)
-        ):
-            if any(
+        if (
+            isinstance(n, ast.Assign)
+            and isinstance(n.value, (ast.Tuple, ast.List))
+            and any(
                 isinstance(e, ast.Constant) and isinstance(e.value, str)
                 for e in n.value.elts
-            ):
-                tgt = n.targets[0]
-                name = tgt.id if isinstance(tgt, ast.Name) else "<assign>"
-                offenders.append(
-                    (TARGET_REL, n.lineno,
-                     f"module-level string collection {name}")
-                )
+            )
+        ):
+            tgt = n.targets[0]
+            name = tgt.id if isinstance(tgt, ast.Name) else "<assign>"
+            offenders.append(
+                (TARGET_REL, n.lineno, f"module-level string collection {name}")
+            )
     return offenders
 
 

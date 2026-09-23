@@ -83,6 +83,9 @@ class RagHistoryTests(unittest.IsolatedAsyncioTestCase):
                     mode=QueryMode.SEARCH,
                     llm_route=None,
                     anonymized=False,
+                    trace_id=None,
+                    accumulator=None,
+                    coverage=None,
                 )
             )
         )
@@ -118,6 +121,9 @@ class RagHistoryTests(unittest.IsolatedAsyncioTestCase):
                     mode=QueryMode.SEARCH,
                     llm_route=None,
                     anonymized=False,
+                    trace_id=None,
+                    accumulator=None,
+                    coverage=None,
                 )
             )
         )
@@ -153,6 +159,9 @@ class RagHistoryTests(unittest.IsolatedAsyncioTestCase):
                     mode=QueryMode.SEARCH,
                     llm_route=None,
                     anonymized=False,
+                    trace_id=None,
+                    accumulator=None,
+                    coverage=None,
                 )
             )
         )

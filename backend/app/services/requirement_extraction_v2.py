@@ -21,6 +21,36 @@ _PROMPT_RESERVE_TOKENS = 512
 _APPROX_CHARS_PER_TOKEN = 3
 _MIN_PROMPT_TEXT_CHARS = 1200
 _PROMPT_WINDOW_OVERLAP_CHARS = 300
+_PROCEDURE_CODE_RE = re.compile(r"\b\d{5,}/\d{4}\b")
+_REQUIREMENT_TITLE_TERMS = (
+    "requisit",
+    "obblig",
+    "partecip",
+    "ammiss",
+    "esclusion",
+    "garanzi",
+    "certific",
+    "capacita",
+    "fatturato",
+    "criteria",
+    "requirement",
+    "eligib",
+    "mandatory",
+)
+_REQUIREMENT_BODY_TERMS = (
+    "deve",
+    "dovra",
+    "obbligatorio",
+    "concorrente",
+    "operatore economico",
+    "certificazione",
+    "garanzia",
+    "fatturato",
+    "must",
+    "shall",
+    "bidder",
+    "required",
+)
 _PRIORITY_MAP = {
     "critical": "high",
     "mandatory": "high",
@@ -228,11 +258,10 @@ def _iter_section_inputs(
     max_sections: int,
     max_input_chars: int,
 ) -> Iterable[tuple[str, str]]:
-    sections = [
-        (str(section_path or "Document").strip(), str(text or "").strip())
-        for section_path, text in dict(section_texts or {}).items()
-        if str(text or "").strip()
-    ]
+    sections = select_requirement_sections(
+        section_texts or {},
+        max_sections=max_sections,
+    )
     if not sections:
         sections = [("Document", str(document_text or "").strip())]
 
@@ -244,6 +273,63 @@ def _iter_section_inputs(
                 return
             yield section_path, window_text
             emitted += 1
+
+
+def select_requirement_sections(
+    section_texts: Mapping[str, str],
+    *,
+    max_sections: int,
+) -> list[tuple[str, str]]:
+    """Rank, deduplicate, and balance sections before LLM generation."""
+
+    ranked: list[tuple[int, int, str, str, str | None]] = []
+    seen_text: set[str] = set()
+    for original_index, (raw_path, raw_text) in enumerate(section_texts.items()):
+        section_path = str(raw_path or "Document").strip()
+        text = str(raw_text or "").strip()
+        if not text:
+            continue
+        fingerprint = re.sub(r"\W+", " ", text.casefold()).strip()
+        if fingerprint in seen_text:
+            continue
+        seen_text.add(fingerprint)
+
+        normalized_path = section_path.casefold()
+        normalized_text = text.casefold()
+        title_hits = sum(term in normalized_path for term in _REQUIREMENT_TITLE_TERMS)
+        body_hits = sum(term in normalized_text for term in _REQUIREMENT_BODY_TERMS)
+        score = (title_hits * 5) + min(body_hits, 5)
+        procedure_match = _PROCEDURE_CODE_RE.search(f"{section_path} {text[:300]}")
+        procedure_code = procedure_match.group(0) if procedure_match else None
+        ranked.append((-score, original_index, section_path, text, procedure_code))
+
+    ranked.sort(key=lambda item: (item[0], item[1], item[2].casefold()))
+    limit = max(1, max_sections)
+    selected: list[tuple[int, int, str, str, str | None]] = []
+    selected_paths: set[str] = set()
+    covered_procedures: set[str] = set()
+
+    for candidate in ranked:
+        procedure_code = candidate[4]
+        if not procedure_code or procedure_code in covered_procedures:
+            continue
+        selected.append(candidate)
+        selected_paths.add(candidate[2])
+        covered_procedures.add(procedure_code)
+        if len(selected) >= limit:
+            break
+
+    if len(selected) < limit:
+        for candidate in ranked:
+            if candidate[2] in selected_paths:
+                continue
+            selected.append(candidate)
+            selected_paths.add(candidate[2])
+            if len(selected) >= limit:
+                break
+
+    selected.sort(key=lambda item: (item[0], item[1], item[2].casefold()))
+    return [(section_path, text) for _, _, section_path, text, _ in selected]
 
 
 def _estimate_max_input_chars(
@@ -320,8 +406,8 @@ async def extract_requirement_candidates_v2_from_sections(
     document_text: str,
     section_texts: Mapping[str, str] | None = None,
     source_document_ref: str | None = None,
-    max_sections: int = 12,
-    max_tokens: int = 2048,
+    max_sections: int = 6,
+    max_tokens: int = 1024,
     context_window: int = _DEFAULT_CONTEXT_WINDOW,
     template_name: str = "requirement_extractor_v2",
     prompt_variables: Mapping[str, Any] | None = None,

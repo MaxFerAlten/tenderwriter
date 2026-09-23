@@ -61,6 +61,58 @@ class Embedder:
         """Return the embedding vector dimension."""
         return self.model.get_sentence_embedding_dimension()
 
+    @property
+    def resolved_device(self) -> str:
+        """Return the device actually used by the loaded model."""
+        return str(getattr(self.model, "device", self.device))
+
+    def validate_device(
+        self,
+        *,
+        require_gpu: bool = False,
+        allow_cpu_fallback: bool = True,
+    ) -> str:
+        """Validate GPU visibility before loading a large embedding model."""
+
+        requested_device = str(self.device or "cpu").casefold()
+        requests_gpu = requested_device.startswith(("cuda", "rocm"))
+        if requests_gpu:
+            import torch
+
+            if torch.cuda.is_available():
+                return self.device
+            if allow_cpu_fallback and not require_gpu:
+                logger.warning(
+                    "Requested embedding GPU is unavailable; falling back to CPU",
+                    requested_device=self.device,
+                )
+                self.device = "cpu"
+                return self.device
+            raise RuntimeError(
+                f"GPU embedding device '{self.device}' was requested but no GPU is available"
+            )
+
+        if require_gpu:
+            raise RuntimeError(
+                f"GPU is required for ingestion but embedding device is '{self.device}'"
+            )
+        return self.device
+
+    def warm_up(
+        self,
+        *,
+        require_gpu: bool = False,
+        allow_cpu_fallback: bool = True,
+    ) -> str:
+        """Load the model and execute one small inference batch."""
+
+        self.validate_device(
+            require_gpu=require_gpu,
+            allow_cpu_fallback=allow_cpu_fallback,
+        )
+        self.embed_batch(["TenderWriter ingestion warm-up"])
+        return self.resolved_device
+
     def embed(self, text: str) -> np.ndarray:
         """Embed a single text string. Returns a 1D numpy array."""
         return self.model.encode(

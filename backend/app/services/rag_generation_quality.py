@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass
 SLOT_PATTERNS: dict[str, tuple[re.Pattern[str], re.Pattern[str]]] = {
     "cig": (
         re.compile(r"\bCIG\b[^.]{0,80}non\s+verificat[oa]\b", re.IGNORECASE),
-        re.compile(r"\bCIG\s+[A-Z0-9]{8,}", re.IGNORECASE),
+        re.compile(r"\bCIG\s+(?=[A-Z0-9]*\d)[A-Z0-9]{8,}", re.IGNORECASE),
     ),
     "importo": (
         re.compile(r"\bimport[oi]\b[^.]{0,80}non\s+verificat[oa]\b", re.IGNORECASE),

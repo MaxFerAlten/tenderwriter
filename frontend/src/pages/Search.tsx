@@ -17,7 +17,7 @@ import {
     RotateCcw,
     X,
 } from 'lucide-react';
-import { ragApi, tenderApi, type RAGResponse, type Tender } from '../api/client';
+import { ragApi, tenderApi, type RAGResponse, type Tender, type TenderScopeCandidate } from '../api/client';
 import {
     createSearchResultRevealState,
     finalizeSearchResults,
@@ -202,6 +202,12 @@ export default function RAGSearch() {
     const [showSettingsModal, setShowSettingsModal] = useState(false);
     const [scope, setScope] = useState<SearchScope>(() => loadStoredScope());
     const [accessibleTenders, setAccessibleTenders] = useState<Tender[]>([]);
+    const [scopeModalState, setScopeModalState] = useState<{
+        open: boolean;
+        candidates: TenderScopeCandidate[];
+        loading: boolean;
+    }>({ open: false, candidates: [], loading: false });
+    const pendingExecutionRef = useRef<((scope: SearchScope) => void) | null>(null);
     const streamControllerRef = useRef<AbortController | null>(null);
     const rawAnswerRef = useRef('');
     const pendingTokensRef = useRef<string[]>([]);
@@ -456,8 +462,7 @@ export default function RAGSearch() {
         setIsSearching(false);
     };
 
-    const handleSearch = async () => {
-        if (!query.trim()) return;
+    const executeSearch = async (searchScope: SearchScope) => {
         streamControllerRef.current?.abort();
         cancelAnswerFlush();
         cancelSourcesReveal();
@@ -478,7 +483,7 @@ export default function RAGSearch() {
                 query,
                 'search',
                 effectiveSettings,
-                scope,
+                searchScope,
                 { save_history: false }
             );
             sourcePromise = ragApi.query({
@@ -503,7 +508,7 @@ export default function RAGSearch() {
 
             if (effectiveSettings.streamingEnabled) {
                 const streamPromise = ragApi.streamQuery(
-                    buildRagSearchPayload(query, 'qa', effectiveSettings, scope),
+                    buildRagSearchPayload(query, 'qa', effectiveSettings, searchScope),
                     {
                         signal: controller.signal,
                         onToken: (token) => {
@@ -523,7 +528,7 @@ export default function RAGSearch() {
                 }
             } else {
                 const response = await ragApi.query(
-                    buildRagSearchPayload(query, 'qa', effectiveSettings, scope),
+                    buildRagSearchPayload(query, 'qa', effectiveSettings, searchScope),
                     { signal: controller.signal }
                 );
                 const sourceData = response.sources.map((s) => ({
@@ -570,6 +575,38 @@ export default function RAGSearch() {
             }
             setIsSearching(false);
         }
+    };
+
+    const handleSearch = async () => {
+        if (!query.trim()) return;
+        if (scope.route_key === 'tender') {
+            await executeSearch(scope);
+            return;
+        }
+        setScopeModalState({ open: true, candidates: [], loading: true });
+        pendingExecutionRef.current = (chosen) => {
+            void executeSearch(chosen);
+        };
+        try {
+            const data = await ragApi.resolveTenderScope(query.trim(), 3);
+            setScopeModalState({ open: true, candidates: data.candidates, loading: false });
+        } catch {
+            setScopeModalState({ open: true, candidates: [], loading: false });
+        }
+    };
+
+    const handleScopeModalPick = (chosen: SearchScope) => {
+        const exec = pendingExecutionRef.current;
+        pendingExecutionRef.current = null;
+        setScopeModalState({ open: false, candidates: [], loading: false });
+        setScope(chosen);
+        persistScope(chosen);
+        if (exec) exec(chosen);
+    };
+
+    const handleScopeModalCancel = () => {
+        pendingExecutionRef.current = null;
+        setScopeModalState({ open: false, candidates: [], loading: false });
     };
 
     // Infer which retriever contributed based on metadata
@@ -763,6 +800,72 @@ export default function RAGSearch() {
                 )}
 
                 <AnimatePresence>
+                    {scopeModalState.open && (
+                        <motion.div
+                            className="modal-overlay"
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            onClick={handleScopeModalCancel}
+                        >
+                            <motion.div
+                                className="modal-content"
+                                style={{ maxWidth: '520px' }}
+                                initial={{ scale: 0.96, opacity: 0, y: 18 }}
+                                animate={{ scale: 1, opacity: 1, y: 0 }}
+                                exit={{ scale: 0.96, opacity: 0, y: 18 }}
+                                onClick={(event) => event.stopPropagation()}
+                            >
+                                <div className="modal-header">
+                                    <div>
+                                        <h3 style={{ margin: 0 }}>Su quale tender cerco?</h3>
+                                        <p className="page-subtitle" style={{ margin: '0.45rem 0 0 0' }}>
+                                            Hai scope <strong>Global</strong>. Suggerimenti basati sulla query:
+                                        </p>
+                                    </div>
+                                    <button className="btn btn-icon btn-ghost" onClick={handleScopeModalCancel}>
+                                        <X size={18} />
+                                    </button>
+                                </div>
+                                <div className="modal-body" style={{ display: 'grid', gap: '0.6rem' }}>
+                                    {scopeModalState.loading && (
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text-muted)' }}>
+                                            <Loader2 size={16} className="spin" /> Analisi candidati…
+                                        </div>
+                                    )}
+                                    {!scopeModalState.loading && scopeModalState.candidates.length === 0 && (
+                                        <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                                            Nessun tender compatibile rilevato. Puoi procedere con ricerca globale.
+                                        </div>
+                                    )}
+                                    {!scopeModalState.loading && scopeModalState.candidates.map((cand) => (
+                                        <button
+                                            key={cand.tender_id}
+                                            className="btn btn-secondary"
+                                            style={{ justifyContent: 'space-between', textAlign: 'left' }}
+                                            onClick={() => handleScopeModalPick({ route_key: 'tender', tender_id: cand.tender_id })}
+                                        >
+                                            <span style={{ flex: 1 }}>
+                                                <span style={{ fontWeight: 600 }}>{cand.title}</span>
+                                                <span style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                                                    score {cand.score.toFixed(2)} · {cand.hit_count} chunk match
+                                                </span>
+                                            </span>
+                                        </button>
+                                    ))}
+                                </div>
+                                <div className="modal-footer" style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+                                    <button className="btn btn-ghost" onClick={handleScopeModalCancel}>Annulla</button>
+                                    <button
+                                        className="btn btn-primary"
+                                        onClick={() => handleScopeModalPick(GLOBAL_SEARCH_SCOPE)}
+                                    >
+                                        Ricerca globale
+                                    </button>
+                                </div>
+                            </motion.div>
+                        </motion.div>
+                    )}
                     {showSettingsModal && (
                         <motion.div
                             className="modal-overlay"

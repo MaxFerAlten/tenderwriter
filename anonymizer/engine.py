@@ -4,14 +4,24 @@ from collections import defaultdict
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from config import Settings
-from recognizers import (
-    StructuredRecognizerResult,
-    get_presidio_recognizers,
-    get_structured_recognizers,
-)
-from strategies import AnonymizationStrategy, ENTITY_LABELS, FakingOperator
-from vault import RedisVault
+try:
+    from .config import Settings
+    from .recognizers import (
+        StructuredRecognizerResult,
+        get_presidio_recognizers,
+        get_structured_recognizers,
+    )
+    from .strategies import AnonymizationStrategy, ENTITY_LABELS, FakingOperator
+    from .vault import RedisVault
+except ImportError:  # Docker loads this file as a top-level module.
+    from config import Settings
+    from recognizers import (
+        StructuredRecognizerResult,
+        get_presidio_recognizers,
+        get_structured_recognizers,
+    )
+    from strategies import AnonymizationStrategy, ENTITY_LABELS, FakingOperator
+    from vault import RedisVault
 
 try:
     import spacy

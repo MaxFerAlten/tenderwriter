@@ -51,7 +51,12 @@ def test_extracts_numeric_and_identifier_facts_by_facet() -> None:
 
 def test_fact_registry_adds_extracted_facts_to_accumulator() -> None:
     accumulator = TenderInferenceAccumulator(tender_id=42, user_query="importo e cig")
-    accumulator.register_facet("amounts", "Importi", True, ["importo base asta"])
+    accumulator.register_facet(
+        "amounts",
+        "Importi",
+        required=True,
+        query_variants=["importo base asta"],
+    )
     evidence = _evidence("ev-1", "Importo complessivo pari a € 150.000,00.")
 
     TenderFactRegistry().add_evidence_facts(accumulator, "amounts", evidence)
@@ -65,7 +70,12 @@ def test_fact_registry_adds_extracted_facts_to_accumulator() -> None:
 
 def test_fact_registry_marks_conflicting_numeric_values() -> None:
     accumulator = TenderInferenceAccumulator(tender_id=42, user_query="importo gara")
-    accumulator.register_facet("amounts", "Importi", True, ["importo base asta"])
+    accumulator.register_facet(
+        "amounts",
+        "Importi",
+        required=True,
+        query_variants=["importo base asta"],
+    )
     registry = TenderFactRegistry()
 
     registry.add_evidence_facts(
@@ -98,4 +108,19 @@ def test_fact_registry_deduplicates_same_fact_in_single_evidence() -> None:
 
     assert [(fact.fact_key, fact.normalized_value, fact.evidence_ids) for fact in facts] == [
         ("cig_lots:cig", "Z2F3A1B2C3", ["ev-1"]),
+    ]
+
+
+def test_cig_derivato_is_not_extracted_as_cig_fact() -> None:
+    # bug/002.md root cause B1: "CIG derivato" boilerplate must not yield a
+    # phantom CIG fact; only real alphanumeric codes (with digits) qualify.
+    text = (
+        "Per ogni contratto attuativo dovrà essere richiesto il CIG derivato. "
+        "L'accordo quadro ha CIG Z2F3A1B2C3."
+    )
+
+    cig_facts = extract_facts_from_evidence("cig_lots", _evidence("ev-derivato", text))
+
+    assert [(fact.fact_key, fact.normalized_value) for fact in cig_facts] == [
+        ("cig_lots:cig", "Z2F3A1B2C3"),
     ]

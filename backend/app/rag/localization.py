@@ -34,7 +34,9 @@ _CONTEXT_QUALITY_ASSET = "context-quality"
 # Numeric money skeleton — locale-invariant, owned here so the money regexes
 # can be rebuilt entirely from this module while currency/million words come
 # from the asset.
-_GUARDRAIL_MONEY_NUMBER = r"(?:\d{1,3}(?:\.\d{3})+|\d+)(?:[,.]\d{2})?"
+# Thousands separators: dot (Italian) or space/NBSP/narrow-NBSP (eForms/TED
+# notices print "11 172 582,96 EUR"), see bug/002.md.
+_GUARDRAIL_MONEY_NUMBER = r"(?:\d{1,3}(?:[.\u00A0\u202F ]\d{3})+|\d+)(?:[,.]\d{2})?"
 _GUARDRAIL_MONEY_GUARDED = rf"(?<![\d.,])\b{_GUARDRAIL_MONEY_NUMBER}"
 _ENGINE_MESSAGES_ASSET = "engine-messages"
 _ENGINE_CONSTRAINTS_ASSET = "engine-constraints"
@@ -92,6 +94,7 @@ class EngineMessages:
     fact_sheet_value_conflict_detected: str
     procedure_label_unattributed: str
     model_unavailable_fallback: str
+    inference_gap_no_evidence: str
     length_unit_lines: str
     length_unit_words: str
 
@@ -407,6 +410,7 @@ def get_engine_messages(language: str | None = None) -> EngineMessages:
         fact_sheet_value_conflict_detected=required("fact_sheet_value_conflict_detected"),
         procedure_label_unattributed=required("procedure_label_unattributed"),
         model_unavailable_fallback=required("model_unavailable_fallback"),
+        inference_gap_no_evidence=required("inference_gap_no_evidence"),
         length_unit_lines=required("length_unit_lines"),
         length_unit_words=required("length_unit_words"),
     )
@@ -681,7 +685,7 @@ def _get_guardrail_patterns_base(language: str | None = None) -> GuardrailPatter
         placeholder=re.compile(
             rf"\b(?:{day_leads})\s+(?:{day_plural})\b|"
             rf"\bCIG\s*[:\-]?\s*(?!(?:{neg}\s+(?:{status}))\b)"
-            r"(?:[A-Z0-9]{1,7}\b|(?=$|[,.;:)\]\n]))",
+            r"(?:(?=[A-Z0-9]*\d)[A-Z0-9]{1,7}\b|(?=$|[,.;:)\]\n]))",
             flags,
         ),
         day_placeholder=re.compile(
@@ -694,7 +698,10 @@ def _get_guardrail_patterns_base(language: str | None = None) -> GuardrailPatter
             flags,
         ),
         masked_cig_with_value=re.compile(
-            rf"\bCIG\s+{neg}\s+(?:{status})\s*[:\-]?\s+[A-Z0-9]{{8,12}}\b",
+            # The value must contain a digit: under IGNORECASE a bare
+            # [A-Z0-9]{8,12} also matches 8-12 letter Italian words right
+            # after the repair mask ("rilevato", "riportato"), see bug/002.md.
+            rf"\bCIG\s+{neg}\s+(?:{status})\s*[:\-]?\s+(?=[A-Z0-9]*\d)[A-Z0-9]{{8,12}}\b",
             flags,
         ),
         inline_unverified_procedure_id=re.compile(
@@ -816,7 +823,7 @@ def get_context_quality(language: str | None = None) -> ContextQuality:
             rf"\b\d{{1,4}}\s+(?:{units})\b"
             rf"|\b(?:{currency})\s*[\d.,]+"
             r"|\b\d{1,3}\s*%"
-            r"|\bCIG\s*[:\-]?\s*[A-Z0-9]{8,12}\b"
+            r"|\bCIG\s*[:\-]?\s*(?=[A-Z0-9]*\d)[A-Z0-9]{8,12}\b"
             r"|\b[0-9]{5,6}/20[0-9]{2}\b"
             r"|\bart\.?\s*\d+[^\s,.;)]*(?:\s*c\.c\.)?",
             re.IGNORECASE,

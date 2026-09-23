@@ -15,7 +15,7 @@ TENDER_NAME = os.environ.get("TOSCANA_TENDER_NAME", "toscana_regression")
 RAW_DIR = Path(__file__).parent / "raw"
 
 
-class FixtureUnavailable(RuntimeError):
+class FixtureUnavailable(RuntimeError):  # noqa: N818 - established fixture control flow
     pass
 
 

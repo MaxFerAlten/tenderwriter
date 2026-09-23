@@ -75,6 +75,53 @@ To also start the SSO profile with Keycloak:
 docker compose --profile keycloak up -d
 ```
 
+### GPU Ingestion Worker
+
+Document ingestion is routed to the dedicated `celery-ingestion-gpu` service with
+concurrency `1`. The general Celery worker consumes only the default CPU queue.
+On AMD ROCm, PyTorch still uses the `cuda` device name:
+
+```env
+INGESTION_EMBEDDING_DEVICE=cuda
+INGESTION_REQUIRE_GPU=true
+INGESTION_ALLOW_CPU_FALLBACK=false
+INGESTION_PDF_TABLE_DETECTION_ENABLED=true
+VIDEO_GID=44
+RENDER_GID=992
+```
+
+Verify the device group IDs on the host before startup:
+
+```bash
+stat -c '%n %g' /dev/kfd /dev/dri/card* /dev/dri/renderD*
+docker compose build celery-ingestion-gpu
+docker compose up -d celery-worker celery-ingestion-gpu celery-beat
+docker compose logs -f celery-ingestion-gpu
+```
+
+The worker warms the embedding model during process startup, reports unavailable GPU
+access, and refuses CPU fallback when GPU use is required. PDF ingestion uses native-text fast parsing
+for the full document, then applies OCR or table recognition only to selected pages.
+The image build preloads the embedding, layout, table-recognition, and Italian spaCy
+models. The `huggingface_cache` volume is initialized from the image cache on first
+startup, so ingestion remains offline while model assets persist across container
+recreation.
+
+### Unified-Memory LLM
+
+Place `gemma-4-31b-it-q6_k_l.gguf` in the repository's `models/` directory.
+Compose mounts `./models` at `/models`, so moving the repository does not require
+changing an absolute host path.
+
+`llama-tender` uses llama.cpp automatic memory fitting instead of forcing every layer
+onto Vulkan. On Strix Halo this uses the unified GTT/system-memory pool: with enough
+free memory all layers can be offloaded, while concurrent GPU workloads cause a mixed
+Vulkan/CPU mapping instead of a restart loop.
+
+The main tuning variables are `LLAMA_CTX_SIZE`, `LLAMA_PARALLEL`,
+`LLAMA_FIT_TARGET_MB`, and `LLAMA_CACHE_RAM_MB`. The gateway waits for the llama health
+check before starting.
+
 Important:
 
 - The `keycloak` profile starts Keycloak and SSO user bootstrap, but does not start Mattermost.

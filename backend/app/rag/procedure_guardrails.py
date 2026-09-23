@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
+
+import structlog
 
 from app.rag.internal_prompting import default_language
 from app.rag.localization import (
@@ -24,6 +27,8 @@ from app.rag.localization import (
 
 if TYPE_CHECKING:
     from app.rag.procedure_profiles import ProcedureProfile
+
+logger = structlog.get_logger()
 
 _GUARDRAIL_LEXICON: GuardrailLexicon = get_guardrail_lexicon(default_language())
 _GUARDRAIL_PATTERNS: GuardrailPatterns = get_guardrail_patterns(default_language())
@@ -61,10 +66,13 @@ PROCEDURE_ANCHORS: dict[ProcedureLabel, tuple[str, ...]] = dict(
 )
 
 # --- Locale-invariant patterns (no language tokens) stay inline. ---
-_CIG_RE = re.compile(r"\bCIG\s*[:\-]?\s*([A-Z0-9]{8,12})\b", re.IGNORECASE)
+# Digit required in the value: under IGNORECASE a bare [A-Z0-9] class also
+# matches Italian words after "CIG" ("derivato"), see bug/002.md.
+_CIG_RE = re.compile(r"\bCIG\s*[:\-]?\s*((?=[A-Z0-9]*\d)[A-Z0-9]{8,12})\b", re.IGNORECASE)
 _PROCEDURE_ID_RE = re.compile(r"\b[0-9]{5,6}/(?:20)?[0-9]{2}\b", re.IGNORECASE)
 _PERCENT_RE = re.compile(r"\b([1-9][0-9]?(?:[,.][0-9]+)?|100(?:[,.]0+)?)\s*%", re.IGNORECASE)
-_MONEY_NUMBER_PATTERN = r"(?:\d{1,3}(?:\.\d{3})+|\d+)(?:[,.]\d{2})?"
+# Thousands: dot (Italian) or space/NBSP/narrow-NBSP (eForms/TED), bug/002.md.
+_MONEY_NUMBER_PATTERN = r"(?:\d{1,3}(?:[.\u00A0\u202F ]\d{3})+|\d+)(?:[,.]\d{2})?"
 _MONEY_NUMBER_VALUE_RE = re.compile(_MONEY_NUMBER_PATTERN)
 _NUMBER_RE = re.compile(r"\b\d+(?:[.,]\d+)*\b")
 _SOURCE_BODY_RE = re.compile(
@@ -296,8 +304,17 @@ def _unique(values: Sequence[str]) -> tuple[str, ...]:
     return tuple(result)
 
 
+def _strip_thousand_spaces(value: str) -> str:
+    return (
+        str(value or "")
+        .replace(" ", "")
+        .replace("\u00a0", "")
+        .replace("\u202f", "")
+    )
+
+
 def _canonical_number(value: str) -> str:
-    return str(value or "").replace(".", "").replace(",", ".").strip()
+    return _strip_thousand_spaces(value).replace(".", "").replace(",", ".").strip()
 
 
 def _canonical_token(value: str) -> str:
@@ -305,7 +322,7 @@ def _canonical_token(value: str) -> str:
 
 
 def _decimal_from_money_number(value: str) -> Decimal | None:
-    raw = str(value or "").strip()
+    raw = _strip_thousand_spaces(value).strip()
     if not raw:
         return None
     if "," in raw:
@@ -528,6 +545,36 @@ def _detect_conflicts(values: tuple[str, ...], field_name: str) -> tuple[str, ..
     return (field_name,) if len(values) > 1 else ()
 
 
+def _drop_isolated_cig_citations(values: Sequence[str]) -> tuple[str, ...]:
+    """Drop CIGs cited once when a clearly dominant CIG exists (bug/002.md).
+
+    Unified tender documents routinely quote other procedures' CIGs in
+    reference sections; a single stray citation must not put the whole fact
+    sheet in conflict. Genuine multi-CIG ambiguity (every value mentioned
+    repeatedly, or no value with at least three mentions) is preserved.
+    """
+    counts: dict[str, int] = {}
+    first_seen: dict[str, str] = {}
+    order: list[str] = []
+    for value in values:
+        cleaned = " ".join(str(value or "").strip().split())
+        if not cleaned:
+            continue
+        key = cleaned.casefold()
+        if key not in first_seen:
+            first_seen[key] = cleaned
+            order.append(key)
+        counts[key] = counts.get(key, 0) + 1
+    if len(order) > 1:
+        logger.info(
+            "CIG citation counts in fact-sheet context",
+            counts={first_seen[key]: counts[key] for key in order},
+        )
+    if len(order) > 1 and max(counts.values()) >= 3:
+        order = [key for key in order if counts[key] > 1]
+    return tuple(first_seen[key] for key in order)
+
+
 def build_fact_sheet(
     context_items: Sequence[Mapping[str, Any]],
     *,
@@ -540,21 +587,47 @@ def build_fact_sheet(
     if active_profiles:
         known_labels |= set(active_procedure_anchors(active_profiles))
     unattributed = _engine_messages().procedure_label_unattributed
-    labels = [
-        label
-        for item in context_items
-        if (
-            label := classify_chunk_procedure(
-                str(item.get("text") or ""), active_profiles=active_profiles
-            )
+    query_procedure_ids = _extract_all(_PROCEDURE_ID_RE, query)
+    label_counts: Counter[ProcedureLabel] = Counter()
+    # Separate counter for chunks whose text contains a queried procedure ID,
+    # used as tie-breaker when the main vote is tied.
+    id_label_counts: Counter[ProcedureLabel] = Counter()
+    for item in context_items:
+        label = classify_chunk_procedure(
+            str(item.get("text") or ""), active_profiles=active_profiles
         )
-        != unattributed
-    ]
+        if label != unattributed:
+            text = str(item.get("text") or "")
+            has_id = bool(
+                query_procedure_ids
+                and any(pid in text for pid in query_procedure_ids)
+            )
+            weight = 3 if has_id else 1
+            label_counts[label] += weight
+            if has_id:
+                id_label_counts[label] += 1
     query_label = classify_chunk_procedure(query, active_profiles=active_profiles)
     if query_label != unattributed:
-        labels.insert(0, query_label)
+        label_counts[query_label] += 2  # query gets double weight
 
-    procedure_label = _unique(labels)[0] if labels else unattributed
+    # Tie-break: if the top two labels have the same count, prefer the one
+    # whose chunks more frequently contain the queried procedure ID.
+    top_two = label_counts.most_common(2)
+    if (
+        len(top_two) >= 2
+        and top_two[0][1] == top_two[1][1]
+        and id_label_counts
+    ):
+        procedure_label = (
+            top_two[0][0]
+            if id_label_counts.get(top_two[0][0], 0)
+            >= id_label_counts.get(top_two[1][0], 0)
+            else top_two[1][0]
+        )
+    else:
+        procedure_label = (
+            label_counts.most_common(1)[0][0] if label_counts else unattributed
+        )
     source_ids: list[str] = []
     procedure_ids: list[str] = []
     cigs: list[str] = []
@@ -609,7 +682,7 @@ def build_fact_sheet(
         percentages.extend(_extract_percentage_values(text))
 
     normalized_procedure_ids = _unique(procedure_ids)
-    normalized_cigs = _unique(cigs)
+    normalized_cigs = _drop_isolated_cig_citations(cigs)
     normalized_days = _unique(critical_days)
     normalized_durations = _unique(durations)
     normalized_amounts = _unique(amounts)
@@ -617,14 +690,24 @@ def build_fact_sheet(
     normalized_percentages = _unique(percentages)
     normalized_scoped_cigs = _unique_scoped_values(scoped_cigs)
     normalized_scoped_durations = _unique_scoped_values(scoped_durations)
-    conflicts = (
-        *(
-            ()
-            if _scoped_values_cover_all(normalized_cigs, normalized_scoped_cigs)
-            else _detect_conflicts(normalized_cigs, "cig")
-        ),
-        *_detect_conflicts(normalized_procedure_ids, "procedure_id"),
-    )
+    # When the procedure label is unattributed the chunk classifier could
+    # not distinguish which procedure the content belongs to, so the fact
+    # sheet includes all retrieved items without per-procedure filtering.
+    # Multiple IDs or CIGs in that context are expected noise from different
+    # procedures, not genuine data contradictions — skip conflict detection
+    # entirely so the LLM receives clean values and can still answer about
+    # the requested procedure.
+    if procedure_label != unattributed:
+        conflicts = (
+            *(
+                ()
+                if _scoped_values_cover_all(normalized_cigs, normalized_scoped_cigs)
+                else _detect_conflicts(normalized_cigs, "cig")
+            ),
+            *_detect_conflicts(normalized_procedure_ids, "procedure_id"),
+        )
+    else:
+        conflicts = ()
     has_values = any(
         (
             normalized_procedure_ids,
@@ -1478,11 +1561,20 @@ def context_items_from_guarded_context(context: str) -> tuple[dict[str, Any], ..
     return tuple(items)
 
 
-def source_procedure_labels_from_guarded_context(context: str) -> tuple[ProcedureLabel, ...]:
+def source_procedure_labels_from_guarded_context(
+    context: str,
+    *,
+    active_profiles: tuple[ProcedureProfile, ...] | None = None,
+) -> tuple[ProcedureLabel, ...]:
+    from app.rag.procedure_profiles import active_procedure_anchors
+
+    known_labels: set[ProcedureLabel] = set(PROCEDURE_ANCHORS)
+    if active_profiles:
+        known_labels |= set(active_procedure_anchors(active_profiles))
     labels: list[str] = []
     for match in _SOURCE_PROCEDURE_RE.finditer(context or ""):
         label = match.group("label").upper()
-        if label in PROCEDURE_ANCHORS:
+        if label in known_labels:
             labels.append(label)
     return _unique(labels)
 
@@ -1604,8 +1696,24 @@ def validate_guarded_answer(
     if not guarded or not cfg["enabled"]:
         return GuardrailValidationResult(status="PASS", safe_answer=answer)
 
+    from app.rag.procedure_profiles import active_procedure_anchors
+
+    known_labels: set[ProcedureLabel] = set(PROCEDURE_ANCHORS)
+    if active_profiles:
+        known_labels |= set(active_procedure_anchors(active_profiles))
+
     failures: list[str] = []
-    if cfg["blockOnConflict"] and fact_sheet.status == FactStatus.CONFLICT:
+    # When the procedure label is unattributed (not in known_labels) the
+    # chunk classifier could not distinguish which procedure the content
+    # belongs to, so the fact sheet includes all retrieved items without
+    # per-procedure filtering. In that context a conflict — multiple
+    # procedure IDs or CIGs — is expected noise from different procedures,
+    # not a genuine data contradiction. Skip the conflict block.
+    if (
+        cfg["blockOnConflict"]
+        and fact_sheet.procedure_label in known_labels
+        and fact_sheet.status == FactStatus.CONFLICT
+    ):
         failures.extend(_conflicted_protected_fact_failures(answer, fact_sheet))
     if _PLACEHOLDER_RE.search(answer):
         failures.append("numeric_placeholder")
@@ -1615,11 +1723,6 @@ def validate_guarded_answer(
     if cfg["blockOnUnverifiedNumbers"]:
         failures.extend(_unverified_protected_fact_failures(answer, fact_sheet))
 
-    from app.rag.procedure_profiles import active_procedure_anchors
-
-    known_labels: set[ProcedureLabel] = set(PROCEDURE_ANCHORS)
-    if active_profiles:
-        known_labels |= set(active_procedure_anchors(active_profiles))
     labels = _answer_procedure_labels(answer, active_profiles=active_profiles)
     comparison_allowed = _allows_comparison(answer) or _allows_comparison(query)
     allowed_labels = {

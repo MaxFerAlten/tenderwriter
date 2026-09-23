@@ -102,3 +102,9 @@ temp/
 # --- Models ---
 *.gguf
 kpi-reason-engine/data/
+.kiro/
+bug/
+docs/
+.antigravitycli/
+graphify-out/
+

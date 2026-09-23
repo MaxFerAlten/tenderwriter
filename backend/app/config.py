@@ -89,6 +89,16 @@ class Settings(BaseSettings):
     embedding_device: str = "cpu"
     embedding_batch_size: int = 32
 
+    # --- Ingestion acceleration ---
+    ingestion_queue_name: str = "ingestion_gpu"
+    ingestion_pdf_native_text_min_chars: int = 80
+    ingestion_pdf_table_score_threshold: float = 0.7
+    ingestion_pdf_hi_res_group_size: int = 8
+    ingestion_pdf_table_detection_enabled: bool = True
+    ingestion_model_warmup_enabled: bool = True
+    ingestion_require_gpu: bool = False
+    ingestion_allow_cpu_fallback: bool = True
+
     # --- Re-Ranker ---
     reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 
@@ -143,8 +153,8 @@ class Settings(BaseSettings):
     requirement_extraction_llm_v2_rollout_percent: int = 100
     requirement_extraction_llm_v2_tender_ids: str = ""
     requirement_extraction_llm_v2_blocked_tender_ids: str = ""
-    requirement_extraction_llm_v2_max_sections: int = 12
-    requirement_extraction_llm_v2_max_tokens: int = 2048
+    requirement_extraction_llm_v2_max_sections: int = 6
+    requirement_extraction_llm_v2_max_tokens: int = 1024
     rehearsal_summary_enabled: bool = False
     rehearsal_summary_publish_enabled: bool = False
 

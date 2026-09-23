@@ -13,7 +13,9 @@ from app.rag.inference_accumulator import (
     TenderInferenceAccumulator,
 )
 
-_CIG_RE = re.compile(r"\bCIG\s*[:\-]?\s*([A-Z0-9]{8,12})\b", re.IGNORECASE)
+_CIG_RE = re.compile(  # digit required: skip "CIG derivato" (bug/002.md)
+    r"\bCIG\s*[:\-]?\s*((?=[A-Z0-9]*\d)[A-Z0-9]{8,12})\b", re.IGNORECASE
+)
 _PROCEDURE_ID_RE = re.compile(r"\b[0-9]{5,6}/(?:20)?[0-9]{2}\b", re.IGNORECASE)
 _MONEY_NUMBER_PATTERN = r"(?:\d{1,3}(?:\.\d{3})+|\d+)(?:[,.]\d{2})?"
 _MONEY_RE = re.compile(

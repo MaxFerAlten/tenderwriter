@@ -330,6 +330,7 @@ class HybridRAGEngine:
         self._anonymizer_circuit_open_events = 0
         self._last_anonymizer_error_reason: str | None = None
         self._last_privacy_debug_trace: dict[str, Any] | None = None
+        self._cached_active_profiles = None
         self._initialized = False
         self._init_lock = asyncio.Lock()
         self._initialization_task: asyncio.Task[None] | None = None
@@ -716,7 +717,10 @@ class HybridRAGEngine:
             )
 
         if self._query_uses_procedure_guardrails(rag_query):
-            _profiles = self._active_profiles_for_query(rag_query.text)
+            _profiles = self._active_profiles_for_query(
+                rag_query.text, chunk_texts=tuple(context_texts)
+            )
+            self._cached_active_profiles = _profiles
             fact_sheet = build_fact_sheet(
                 fact_sheet_context_items,
                 query=rag_query.text,
@@ -951,7 +955,7 @@ class HybridRAGEngine:
         for gap in InferenceGapDetector().find_gaps(accumulator):
             accumulator.mark_missing(
                 gap.key,
-                "Nessuna evidenza sufficiente dopo il primo retrieval.",
+                _ENGINE_MESSAGES.inference_gap_no_evidence,
             )
         return accumulator
 
@@ -1118,13 +1122,15 @@ class HybridRAGEngine:
         return config
 
     def _active_profiles_for_query(
-        self, query_text: str
+        self,
+        query_text: str,
+        chunk_texts: tuple[str, ...] = (),
     ) -> tuple[ProcedureProfile, ...]:
         from app.rag.procedure_profiles import resolve_active_profiles
 
         return resolve_active_profiles(
             query_text,
-            chunk_texts=(),
+            chunk_texts=chunk_texts,
             explicit_profile_ids=tuple(getattr(self, "_pending_profile_ids", ())),
         )
 
@@ -1276,29 +1282,42 @@ class HybridRAGEngine:
         if not retriever_selection.get("graph"):
             return selected
 
-        if any("graph" in self._result_retriever_sources(result) for result in selected):
+        graph_candidates = [
+            result for result in results if "graph" in self._result_retriever_sources(result)
+        ]
+        if not graph_candidates:
             return selected
 
-        graph_candidate = next(
-            (result for result in results if "graph" in self._result_retriever_sources(result)),
-            None,
+        target_graph_count = min(
+            len(graph_candidates),
+            max(1, top_k // 4),
         )
-        if graph_candidate is None:
-            return selected
-
-        if len(selected) < top_k:
-            selected.append(graph_candidate)
-            return selected
-
-        replace_index = next(
-            (
-                index
-                for index in range(len(selected) - 1, -1, -1)
-                if "graph" not in self._result_retriever_sources(selected[index])
-            ),
-            len(selected) - 1,
+        selected_graph_count = sum(
+            "graph" in self._result_retriever_sources(result) for result in selected
         )
-        selected[replace_index] = graph_candidate
+        missing_graph_count = target_graph_count - selected_graph_count
+        if missing_graph_count <= 0:
+            return selected
+
+        selected_ids = {id(result) for result in selected}
+        missing_graph_candidates = [
+            result for result in graph_candidates if id(result) not in selected_ids
+        ][:missing_graph_count]
+
+        while missing_graph_candidates and len(selected) < top_k:
+            selected.append(missing_graph_candidates.pop(0))
+
+        replace_indexes = [
+            index
+            for index in range(len(selected) - 1, -1, -1)
+            if "graph" not in self._result_retriever_sources(selected[index])
+        ]
+        for replace_index, graph_candidate in zip(
+            replace_indexes,
+            missing_graph_candidates,
+            strict=False,
+        ):
+            selected[replace_index] = graph_candidate
         return selected
 
     async def query(self, rag_query: RAGQuery) -> RAGResponse:
@@ -2802,7 +2821,9 @@ class HybridRAGEngine:
         if fact_sheet is None:
             return answer
 
-        active_profiles = self._active_profiles_for_query(rag_query.text)
+        active_profiles = self._cached_active_profiles
+        if active_profiles is None:
+            active_profiles = self._active_profiles_for_query(rag_query.text)
         missing_slots = fact_sheet_missing_critical_slots(
             fact_sheet, active_profiles=active_profiles
         )
@@ -2819,7 +2840,9 @@ class HybridRAGEngine:
             guarded=True,
             query=rag_query.text,
             config=rag_query.guardrail_config,
-            allowed_procedure_labels=source_procedure_labels_from_guarded_context(context),
+            allowed_procedure_labels=source_procedure_labels_from_guarded_context(
+                context, active_profiles=active_profiles
+            ),
             active_profiles=active_profiles,
         )
         if result.status in {"AUDIT", "BLOCK"}:
@@ -2840,7 +2863,9 @@ class HybridRAGEngine:
                     guarded=True,
                     query=rag_query.text,
                     config=rag_query.guardrail_config,
-                    allowed_procedure_labels=source_procedure_labels_from_guarded_context(context),
+                    allowed_procedure_labels=source_procedure_labels_from_guarded_context(
+                        context, active_profiles=active_profiles
+                    ),
                     active_profiles=active_profiles,
                 )
                 if repaired_result.status != "BLOCK":
@@ -3337,6 +3362,15 @@ class HybridRAGEngine:
             raise RuntimeError("HybridRAG Engine not initialized yet.")
         return self.chunker.chunk_text(text, metadata)
 
+    def chunk_and_embed_batch(
+        self,
+        inputs: list[tuple[str, ChunkMetadata]],
+    ) -> list[TextChunk]:
+        """Chunk every input in one document-level embedding batch."""
+        if not self._initialized or not self.chunker:
+            raise RuntimeError("HybridRAG Engine not initialized yet.")
+        return self.chunker.chunk_inputs(inputs)
+
     def delete_document_chunks(
         self,
         document_id: int,
@@ -3364,9 +3398,19 @@ class HybridRAGEngine:
             raise RuntimeError("HybridRAG Engine not initialized yet.")
         texts = [c.text for c in chunks]
         metadatas = [c.metadata.__dict__ for c in chunks]
+        embeddings = (
+            [chunk.vector for chunk in chunks]
+            if chunks and all(chunk.vector is not None for chunk in chunks)
+            else None
+        )
 
         # Index in dense retriever
-        point_ids = self.dense_retriever.index_chunks(texts, metadatas, collection)
+        point_ids = self.dense_retriever.index_chunks(
+            texts,
+            metadatas,
+            collection,
+            embeddings=embeddings,
+        )
 
         # Add to sparse retriever
         self.sparse_retriever.add_chunks(texts, metadatas)

@@ -61,6 +61,42 @@ class _FailingGenerator:
 
 
 class RequirementExtractionV2Tests(unittest.IsolatedAsyncioTestCase):
+    def test_select_requirement_sections_prioritizes_relevant_content(self) -> None:
+        selected = _SERVICE_MODULE.select_requirement_sections(
+            {
+                "Introduzione": "Presentazione generale della stazione appaltante.",
+                "Requisiti di partecipazione": (
+                    "Il concorrente deve possedere la certificazione ISO 27001."
+                ),
+                "Obblighi contrattuali": (
+                    "L'operatore economico dovra presentare la garanzia definitiva."
+                ),
+            },
+            max_sections=2,
+        )
+
+        self.assertEqual(
+            [section_path for section_path, _ in selected],
+            ["Requisiti di partecipazione", "Obblighi contrattuali"],
+        )
+
+    def test_select_requirement_sections_deduplicates_and_balances_procedures(self) -> None:
+        duplicate = "Il concorrente deve presentare una garanzia provvisoria valida."
+        selected = _SERVICE_MODULE.select_requirement_sections(
+            {
+                "Procedura 12345/2024 - Requisiti": duplicate,
+                "Procedura 12345/2024 - Allegato duplicato": duplicate,
+                "Procedura 67890/2024 - Requisiti": (
+                    "Il concorrente deve dimostrare il fatturato minimo richiesto."
+                ),
+            },
+            max_sections=2,
+        )
+
+        self.assertEqual(len(selected), 2)
+        self.assertTrue(any("12345/2024" in path for path, _ in selected))
+        self.assertTrue(any("67890/2024" in path for path, _ in selected))
+
     def test_parse_requirement_extraction_v2_response_requires_citations(self) -> None:
         response = json.dumps(
             {

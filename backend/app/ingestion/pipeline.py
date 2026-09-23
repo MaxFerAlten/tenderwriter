@@ -285,6 +285,8 @@ class IngestionPipeline:
                         chunker, embedder, retrievers, etc.
         """
         self.rag_engine = rag_engine
+        self.parse_warnings: list[dict[str, object]] = []
+        self.parse_stats: dict[str, object] = {}
 
     async def ingest_file(
         self,
@@ -321,15 +323,17 @@ class IngestionPipeline:
         )
         elements = self._parse_document(file_path)
         full_text, section_texts = self._structure_elements(elements)
+        parse_stats = {
+            "elements_detected": len(elements),
+            "sections_detected": len(section_texts),
+            **self.parse_stats,
+        }
         await self._emit_progress(
             progress_callback,
             stage="parse",
             status="completed",
             detail="Document parsing completed.",
-            stats={
-                "elements_detected": len(elements),
-                "sections_detected": len(section_texts),
-            },
+            stats=parse_stats,
         )
         if not elements:
             logger.warning("No content extracted from document", file_path=file_path)
@@ -356,13 +360,13 @@ class IngestionPipeline:
                 "chunks": 0,
                 "entities": 0,
                 "requirements_detected": 0,
-                "warnings": [],
+                "warnings": list(self.parse_warnings),
             }
 
         # Step 2: Build structured text from elements
         requirement_candidates: list[dict] = []
         requirement_extraction_method = "none"
-        ingestion_warnings: list[dict[str, object]] = []
+        ingestion_warnings: list[dict[str, object]] = list(self.parse_warnings)
         requirement_scope = "general"
         requirement_extractor_pipeline = "none"
         if doc_type == "tender":
@@ -387,7 +391,7 @@ class IngestionPipeline:
             )
             requirement_candidates = extraction_result.candidates
             requirement_extraction_method = extraction_result.extraction_method
-            ingestion_warnings = list(extraction_result.warnings)
+            ingestion_warnings.extend(extraction_result.warnings)
             requirement_scope = extraction_result.requirement_scope
             requirement_extractor_pipeline = extraction_result.extractor_pipeline
             await self._emit_progress(
@@ -428,14 +432,18 @@ class IngestionPipeline:
             metadata=metadata,
             fallback_text=full_text,
         )
-        chunks = []
-        for chunk_text, chunk_meta in chunk_inputs:
-            chunk_batch = await run_in_threadpool(
-                self.rag_engine.chunk_and_embed,
-                chunk_text,
-                chunk_meta,
-            )
-            chunks.extend(chunk_batch)
+        batch_chunker = getattr(self.rag_engine, "chunk_and_embed_batch", None)
+        if callable(batch_chunker):
+            chunks = await run_in_threadpool(batch_chunker, chunk_inputs)
+        else:
+            chunks = []
+            for chunk_text, chunk_meta in chunk_inputs:
+                chunk_batch = await run_in_threadpool(
+                    self.rag_engine.chunk_and_embed,
+                    chunk_text,
+                    chunk_meta,
+                )
+                chunks.extend(chunk_batch)
 
         for chunk_index, chunk in enumerate(chunks):
             chunk.metadata.chunk_index = chunk_index
@@ -642,27 +650,36 @@ class IngestionPipeline:
         Uses the `unstructured` library for robust parsing of
         PDFs, DOCX, PPTX, and other formats.
         """
+        self.parse_warnings = []
+        self.parse_stats = {}
+        if os.path.splitext(file_path)[1].casefold() == ".pdf":
+            try:
+                from app.ingestion.pdf_parser import parse_pdf_adaptively
+
+                result = parse_pdf_adaptively(
+                    file_path,
+                    native_text_min_chars=settings.ingestion_pdf_native_text_min_chars,
+                    table_score_threshold=settings.ingestion_pdf_table_score_threshold,
+                    hi_res_group_size=settings.ingestion_pdf_hi_res_group_size,
+                    table_detection_enabled=settings.ingestion_pdf_table_detection_enabled,
+                )
+                self.parse_warnings = result.warnings
+                self.parse_stats = result.stats
+                logger.debug("PDF parsed adaptively", **result.stats)
+                return result.elements
+            except ImportError:
+                logger.warning(
+                    "Adaptive PDF dependencies unavailable, falling back to basic parsing"
+                )
+                return self._fallback_parse(file_path)
+            except Exception as exc:
+                logger.error("Adaptive PDF parsing failed", error=str(exc))
+                raise DocumentParsingError(f"Document parsing failed: {exc}") from exc
+
         try:
             from unstructured.partition.auto import partition
 
-            elements = None
-            if os.path.splitext(file_path)[1].casefold() == ".pdf":
-                try:
-                    from unstructured.partition.pdf import partition_pdf
-
-                    elements = partition_pdf(
-                        filename=file_path,
-                        strategy="hi_res",
-                        infer_table_structure=True,
-                    )
-                except Exception as exc:
-                    logger.warning(
-                        "Structured PDF parsing failed, falling back to auto partition",
-                        error=str(exc),
-                    )
-
-            if elements is None:
-                elements = partition(filename=file_path)
+            elements = partition(filename=file_path)
 
             parsed = []
             for elem in elements:

@@ -171,6 +171,7 @@ class RagProcedureGuardrailsTests(unittest.TestCase):
                 {"text": "Gara OSCAT con CIG C987654321.", "metadata": {"chunk_index": 2}},
             ],
             query="descrivimi la gara OSCAT",
+            active_profiles=(OSCAT_SCT_TOSCANA_PROFILE,),
         )
 
         self.assertEqual(sheet.status, FactStatus.CONFLICT)
@@ -653,6 +654,7 @@ class RagProcedureGuardrailsTests(unittest.TestCase):
                 },
             ],
             query="descrivimi la gara OSCAT",
+            active_profiles=(OSCAT_SCT_TOSCANA_PROFILE,),
         )
 
         repaired = repair_unsupported_protected_facts(
@@ -2014,6 +2016,7 @@ class RagGuardrailBranchCoverageTests(unittest.TestCase):
                 {"text": "OSCAT procedura 099999/2025.", "metadata": {"chunk_index": 2}},
             ],
             query="OSCAT",
+            active_profiles=(OSCAT_SCT_TOSCANA_PROFILE,),
         )
         self.assertEqual(sheet.status, FactStatus.CONFLICT)
         self.assertIn("procedure_id", sheet.conflicts)
@@ -2021,6 +2024,7 @@ class RagGuardrailBranchCoverageTests(unittest.TestCase):
             answer="La procedura OSCAT è 012942/2025.",
             fact_sheet=sheet,
             guarded=True,
+            active_profiles=(OSCAT_SCT_TOSCANA_PROFILE,),
         )
         self.assertEqual(result.status, "BLOCK")
         self.assertIn("fact_sheet_conflict", result.failures)
@@ -2075,6 +2079,145 @@ class RagGuardrailBranchCoverageTests(unittest.TestCase):
         # from the fact sheet via the inline-CIG rewriter.
         self.assertEqual(repaired, "Fatti verificati: CIG B33988ECF0.")
         self.assertEqual(repaired_result.status, "PASS")
+
+    def test_masked_cig_followed_by_italian_word_is_not_flagged(self) -> None:
+        # bug/002.md: the IGNORECASE value class read lowercase participles
+        # ("rilevato", "riportato") after the repair mask as CIG values.
+        sheet = build_fact_sheet(
+            [{"text": "Gara OSCAT con CIG B33988ECF0.", "metadata": {}}],
+            query="OSCAT",
+        )
+        answer = "Fatti verificati: CIG non verificato riportato in tabella."
+
+        result = validate_guarded_answer(answer=answer, fact_sheet=sheet, guarded=True)
+
+        self.assertNotIn("masked_cig_value", result.failures)
+
+    def test_conflicted_cig_repair_mask_mid_sentence_passes(self) -> None:
+        # bug/002.md: with a conflicted fact sheet the repair masks every CIG;
+        # the mask followed by the rest of the sentence must not re-trigger
+        # masked_cig_value, otherwise repair can never succeed.
+        sheet = build_fact_sheet(
+            [
+                {"text": "Gara OSCAT cloud Toscana con CIG B33988ECF0.", "metadata": {}},
+                {"text": "Gara OSCAT immobili, altra gara CIG 77223561C5.", "metadata": {}},
+            ],
+            query="riepilogo gara",
+            active_profiles=(OSCAT_SCT_TOSCANA_PROFILE,),
+        )
+        self.assertIn("cig", sheet.conflicts)
+        answer = "Il CIG B33988ECF0 rilevato nel bando è confermato."
+
+        repaired = repair_unsupported_protected_facts(answer, sheet)
+        repaired_result = validate_guarded_answer(
+            answer=repaired,
+            fact_sheet=sheet,
+            guarded=True,
+        )
+
+        self.assertNotIn("CIG B33988ECF0", repaired)
+        self.assertNotIn("masked_cig_value", repaired_result.failures)
+        self.assertEqual(repaired_result.status, "PASS")
+
+    def test_isolated_cig_citation_does_not_conflict_fact_sheet(self) -> None:
+        # bug/002.md root cause B: unified tender documents quote other
+        # procedures' CIGs in reference sections; one stray citation must not
+        # put the whole fact sheet in conflict when a dominant CIG exists.
+        items: list[dict] = [
+            {
+                "text": f"Accordo quadro Community Cloud CIG B33988ECF0, sezione {index}.",
+                "metadata": {},
+            }
+            for index in range(5)
+        ]
+        items.append(
+            {"text": "Contratto immobili, altra gara CIG 77223561C5.", "metadata": {}}
+        )
+
+        sheet = build_fact_sheet(items, query="riepilogo gara")
+
+        self.assertEqual(sheet.cigs, ("B33988ECF0",))
+        self.assertNotIn("cig", sheet.conflicts)
+        self.assertEqual(sheet.status, FactStatus.VERIFIED)
+
+    def test_cig_derivato_phrase_is_not_extracted_as_cig(self) -> None:
+        # bug/002.md root cause B1: accordo-quadro documents say "il CIG
+        # derivato dovrà essere richiesto…" — the IGNORECASE [A-Z0-9] class
+        # read "derivato" as a CIG value and put the fact sheet in conflict.
+        items = [
+            {"text": "Accordo quadro Community Cloud CIG B33988ECF0.", "metadata": {}},
+            {
+                "text": (
+                    "Per ogni contratto attuativo dovrà essere richiesto il "
+                    "CIG derivato dall'Amministrazione contraente."
+                ),
+                "metadata": {},
+            },
+            {
+                "text": "Il CIG derivato è indicato nel singolo contratto attuativo.",
+                "metadata": {},
+            },
+        ]
+
+        sheet = build_fact_sheet(items, query="riepilogo gara")
+
+        self.assertEqual(sheet.cigs, ("B33988ECF0",))
+        self.assertNotIn("cig", sheet.conflicts)
+
+    def test_repeated_competing_cigs_still_conflict(self) -> None:
+        # Genuine ambiguity (several CIGs with repeated mentions) must keep
+        # conflicting; only isolated citations are dropped.
+        items: list[dict] = []
+        for index in range(3):
+            items.append(
+                {"text": f"Gara OSCAT Sezione A CIG B33988ECF0, paragrafo {index}.", "metadata": {}}
+            )
+            items.append(
+                {"text": f"Gara OSCAT Sezione B CIG 77223561C5, paragrafo {index}.", "metadata": {}}
+            )
+
+        sheet = build_fact_sheet(items, query="riepilogo gara", active_profiles=(OSCAT_SCT_TOSCANA_PROFILE,))
+
+        self.assertIn("cig", sheet.conflicts)
+        self.assertEqual(sheet.status, FactStatus.CONFLICT)
+
+    def test_space_separated_thousands_amount_extracted_whole(self) -> None:
+        # bug/002.md root cause C: eForms/TED notices use spaces as thousands
+        # separators; the tail of the number must not be extracted alone.
+        sheet = build_fact_sheet(
+            [
+                {
+                    "text": "Valore stimato al netto dell'IVA: 11 172 582,96 EUR per l'accordo quadro.",
+                    "metadata": {},
+                }
+            ],
+            query="importi",
+        )
+
+        self.assertIn("11 172 582,96 EUR", sheet.amounts)
+        self.assertNotIn("582,96 EUR", sheet.amounts)
+
+    def test_amount_with_space_thousands_validates_against_dotted_form(self) -> None:
+        sheet = build_fact_sheet(
+            [
+                {
+                    "text": "L'importo massimo è pari ad € 11.172.582,96 oltre IVA.",
+                    "metadata": {},
+                }
+            ],
+            query="importi",
+        )
+
+        result = validate_guarded_answer(
+            answer="Il valore globale stimato è 11 172 582,96 EUR.",
+            fact_sheet=sheet,
+            guarded=True,
+        )
+
+        self.assertFalse(
+            [f for f in result.failures if f.startswith("unverified_amount")],
+            msg=f"unexpected failures: {result.failures}",
+        )
 
     def test_short_procedure_id_year_is_blocked_and_repaired(self) -> None:
         sheet = build_fact_sheet(
@@ -2205,13 +2348,14 @@ class RagGuardrailBranchCoverageTests(unittest.TestCase):
             [
                 {
                     "text": (
-                        "Lotto 1 - servizi applicativi - CIG A123456789. "
-                        "Lotto 1 - rettifica - CIG B123456789."
+                        "OSCAT Lotto 1 - servizi applicativi - CIG A123456789. "
+                        "OSCAT Lotto 1 - rettifica - CIG B123456789."
                     ),
                     "metadata": {"chunk_index": 1},
                 }
             ],
             query="riassumi la gara con CIG e lotti",
+            active_profiles=(OSCAT_SCT_TOSCANA_PROFILE,),
         )
 
         self.assertEqual(sheet.cigs, ("A123456789", "B123456789"))
