@@ -22,7 +22,14 @@ if %ERRORLEVEL% neq 0 (
 echo [SUCCESS] Backend built successfully.
 echo.
 
-echo [Step 3/3] Starting services (profiles: keycloak, videochat)...
+echo [Step 3/3] Building profile services (keycloak, videochat)...
+docker compose --profile keycloak --profile videochat build
+if %ERRORLEVEL% neq 0 (
+    echo [ERROR] Failed to build profile services. Exiting.
+    exit /b %ERRORLEVEL%
+)
+
+echo [Step 4/4] Starting services (profiles: keycloak, videochat)...
 docker compose --profile keycloak --profile videochat up -d
 if %ERRORLEVEL% neq 0 (
     echo [ERROR] Failed to start services. Exiting.

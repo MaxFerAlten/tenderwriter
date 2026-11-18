@@ -78,51 +78,20 @@ services:
 
   # --- llama.cpp Server for TenderWriter RAG ---
   llama-tender:
-    image: ghcr.io/kth8/llama-server-vulkan:latest
+    #image: ghcr.io/kth8/llama-server-vulkan:latest
+    image: ghcr.io/ggml-org/llama.cpp:server #ghcr.io/kth8/llama-server-vulkan:latest
     container_name: tw-llama-tender
     restart: unless-stopped
-    entrypoint: [ "/bin/sh", "-c" ]
-    devices:
-      - /dev/kfd:/dev/kfd
-      - /dev/dri:/dev/dri
+    #devices:
+      #- /dev/kfd:/dev/kfd
+      #- /dev/dri:/dev/dri
     ports:
       - "8080:8080"
     volumes:
       - ./models:/models
       - llama_tender_cache:/root/.cache/llama.cpp
-    environment:
-      LLAMA_CTX_SIZE: ${LLAMA_CTX_SIZE:-65536}
-      LLAMA_BATCH_SIZE: ${LLAMA_BATCH_SIZE:-2048}
-      LLAMA_UBATCH_SIZE: ${LLAMA_UBATCH_SIZE:-512}
-      LLAMA_THREADS: ${LLAMA_THREADS:-8}
-      LLAMA_PARALLEL: ${LLAMA_PARALLEL:-2}
-      LLAMA_FIT_TARGET_MB: ${LLAMA_FIT_TARGET_MB:-1024}
-      LLAMA_FIT_MIN_CTX: ${LLAMA_FIT_MIN_CTX:-4096}
-      LLAMA_CACHE_RAM_MB: ${LLAMA_CACHE_RAM_MB:-2048}
-    command:
-      - >-
-        unset LLAMA_ARG_N_GPU_LAYERS;
-        exec /llama-server
-        -m /models/gemma-4-31b-it-q6_k_l.gguf
-        --host 0.0.0.0 --port 8080
-        -c "$${LLAMA_CTX_SIZE}"
-        -b "$${LLAMA_BATCH_SIZE}"
-        -ub "$${LLAMA_UBATCH_SIZE}"
-        -t "$${LLAMA_THREADS}"
-        -np "$${LLAMA_PARALLEL}"
-        --fit on
-        --fit-target "$${LLAMA_FIT_TARGET_MB}"
-        --fit-ctx "$${LLAMA_FIT_MIN_CTX}"
-        --cache-ram "$${LLAMA_CACHE_RAM_MB}"
-        --n-predict -1
-        -fa on
-        -rea off
-    healthcheck:
-      test: [ "CMD", "curl", "-fsS", "http://127.0.0.1:8080/health" ]
-      interval: 15s
-      timeout: 5s
-      retries: 20
-      start_period: 10m
+      #command: [ "-m", "/models/gemma-4-31b-it-q6_k_l.gguf", "--host", "0.0.0.0", "--port", "8080", "-c", "65536", "-b", "2048", "-ub", "512", "-t", "8", "-np", "2", "--n-predict", "-1", "-fa", "on" ]
+    command: [ "-m", "/models/gemma-3n-E4B-it-Q4_K_M.gguf", "--host", "0.0.0.0", "--port", "8080", "-c", "65536", "-b", "2048", "-ub", "512", "-t", "8", "-np", "2", "--n-predict", "-1", "-fa", "on" ]
     networks:
       - default
 
@@ -214,9 +183,9 @@ services:
   #   extra_hosts:
   #     - "host.docker.internal:host-gateway"
 
-  # --- MinIO (Object Storage) ---
+  # --- S3-compatible Object Storage (Silo, MinIO-compatible fork) ---
   minio:
-    image: minio/minio:latest
+    image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z
     container_name: tw-minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
@@ -266,7 +235,7 @@ services:
       dockerfile: Dockerfile
     container_name: tw-celery-worker
     restart: unless-stopped
-    command: celery -A app.celery worker --loglevel=info --concurrency=2 -Q celery
+    command: celery -A app.celery worker --loglevel=info --concurrency=2 -Q celery,ingestion_gpu
     env_file:
       - .env
     depends_on:
@@ -277,57 +246,8 @@ services:
     environment:
       KPI_REASON_ENGINE_BASE_URL: ${KPI_REASON_ENGINE_BASE_URL:-http://tw-kpi-reason-engine:8010}
       KPI_REASON_ENGINE_SERVICE_TOKEN: ${KPI_REASON_ENGINE_SERVICE_TOKEN:-changeme-kpi-service-token}
-      EMBEDDING_DEVICE: cpu
-      INGESTION_WORKER_ROLE: general
     volumes:
       - ./backend/app:/app/app
-
-  # --- Dedicated GPU Ingestion Worker ---
-  celery-ingestion-gpu:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-      args:
-        TORCH_FLAVOR: rocm7.2
-        TORCH_INDEX_URL: https://download.pytorch.org/whl/rocm7.2
-        PRELOAD_INGESTION_MODELS: "true"
-    container_name: tw-celery-ingestion-gpu
-    restart: unless-stopped
-    command: >-
-      celery -A app.celery worker --loglevel=info --concurrency=1
-      --prefetch-multiplier=1 -Q ingestion_gpu
-    env_file:
-      - .env
-    depends_on:
-      redis:
-        condition: service_healthy
-      postgres:
-        condition: service_healthy
-      qdrant:
-        condition: service_healthy
-      neo4j:
-        condition: service_healthy
-      minio:
-        condition: service_healthy
-    environment:
-      KPI_REASON_ENGINE_BASE_URL: ${KPI_REASON_ENGINE_BASE_URL:-http://tw-kpi-reason-engine:8010}
-      KPI_REASON_ENGINE_SERVICE_TOKEN: ${KPI_REASON_ENGINE_SERVICE_TOKEN:-changeme-kpi-service-token}
-      EMBEDDING_DEVICE: ${INGESTION_EMBEDDING_DEVICE:-cuda}
-      INGESTION_WORKER_ROLE: ingestion_gpu
-      INGESTION_REQUIRE_GPU: ${INGESTION_REQUIRE_GPU:-true}
-      INGESTION_ALLOW_CPU_FALLBACK: ${INGESTION_ALLOW_CPU_FALLBACK:-false}
-      INGESTION_PDF_TABLE_DETECTION_ENABLED: ${INGESTION_PDF_TABLE_DETECTION_ENABLED:-true}
-      HF_HUB_OFFLINE: "1"
-      TRANSFORMERS_OFFLINE: "1"
-    devices:
-      - /dev/kfd
-      - /dev/dri
-    group_add:
-      - "${VIDEO_GID:-44}"
-      - "${RENDER_GID:-992}"
-    volumes:
-      - ./backend/app:/app/app
-      - huggingface_cache:/opt/huggingface
 
   # --- Celery Beat (Scheduler) ---
   celery-beat:
@@ -447,7 +367,6 @@ services:
       ANONYMIZER_ADMIN_TOKEN: ${ANONYMIZER_ADMIN_TOKEN:-tw-anonymizer-admin-token-change-me}
       EXTERNAL_LLM_URL: ${EXTERNAL_LLM_URL:-}
       EXTERNAL_LLM_MODEL: ${EXTERNAL_LLM_MODEL:-}
-      EMBEDDING_DEVICE: ${BACKEND_EMBEDDING_DEVICE:-cpu}
     ports:
       - "${APP_PORT:-8000}:8000"
     volumes:
@@ -584,7 +503,7 @@ services:
       GATEWAY_ANTHROPIC_API_KEY: ${GATEWAY_ANTHROPIC_API_KEY:-}
     depends_on:
       llama-tender:
-        condition: service_healthy
+        condition: service_started
     ports:
       - "8085:8080"
       - "8086:8081"
@@ -997,7 +916,6 @@ volumes:
   onlyoffice_lib:
   llama_tender_cache:
   llama_opencode_cache:
-  huggingface_cache:
   opencode_config:
   opencode_data:
   kc_postgres_data:
