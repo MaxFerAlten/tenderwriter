@@ -29,6 +29,9 @@ interface EditorConfig {
     onlyoffice_url: string;
 }
 
+const ONLYOFFICE_LOAD_TIMEOUT_MS = 30_000;
+const ONLYOFFICE_SCRIPT_LOAD_TIMEOUT_MS = 15_000;
+
 const onlyOfficeScriptLoaders = new Map<string, Promise<void>>();
 
 export function resetOnlyOfficeScriptLoadersForTest(): void {
@@ -47,12 +50,26 @@ export function loadOnlyOfficeApiScript(onlyofficeApiUrl: string): Promise<void>
     }
 
     const loader = new Promise<void>((resolve, reject) => {
+        let timeoutId: ReturnType<typeof setTimeout> | null = null;
+        let scriptToRemove: HTMLScriptElement | null = null;
+        const cleanup = () => {
+            if (timeoutId !== null) {
+                clearTimeout(timeoutId);
+                timeoutId = null;
+            }
+            scriptToRemove?.removeEventListener('load', handleLoad);
+            scriptToRemove?.removeEventListener('error', handleError);
+        };
         const handleLoad = () => {
+            cleanup();
             if (window.DocsAPI) {
                 resolve();
                 return;
             }
 
+            if (scriptToRemove?.dataset.onlyofficeApi === 'true') {
+                scriptToRemove.remove();
+            }
             reject(
                 new Error(
                     `OnlyOffice API loaded but DocsAPI is unavailable at ${onlyofficeApiUrl}`
@@ -61,6 +78,10 @@ export function loadOnlyOfficeApiScript(onlyofficeApiUrl: string): Promise<void>
         };
 
         const handleError = () => {
+            cleanup();
+            if (scriptToRemove?.dataset.onlyofficeApi === 'true') {
+                scriptToRemove.remove();
+            }
             reject(
                 new Error(
                     `Cannot load OnlyOffice. Verify the server is running at ${onlyofficeApiUrl}`
@@ -68,17 +89,31 @@ export function loadOnlyOfficeApiScript(onlyofficeApiUrl: string): Promise<void>
             );
         };
 
+        timeoutId = setTimeout(() => {
+            cleanup();
+            if (scriptToRemove?.dataset.onlyofficeApi === 'true') {
+                scriptToRemove.remove();
+            }
+            reject(
+                new Error(
+                    `OnlyOffice API did not load within ${ONLYOFFICE_SCRIPT_LOAD_TIMEOUT_MS / 1000} seconds. Verify the server is running at ${onlyofficeApiUrl}`
+                )
+            );
+        }, ONLYOFFICE_SCRIPT_LOAD_TIMEOUT_MS);
+
         const existingScript = document.querySelector<HTMLScriptElement>(
             `script[src="${src}"], script[data-onlyoffice-api="true"]`
         );
 
         if (existingScript) {
+            scriptToRemove = existingScript;
             existingScript.addEventListener('load', handleLoad, { once: true });
             existingScript.addEventListener('error', handleError, { once: true });
             return;
         }
 
         const script = document.createElement('script');
+        scriptToRemove = script;
         script.src = src;
         script.setAttribute('data-onlyoffice-api', 'true');
         script.async = true;
@@ -109,6 +144,12 @@ export default function OnlyOfficeEditor({
     const editorRef = useRef<any>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const initRunRef = useRef(0);
+    const loadTimeoutRef = useRef<number | null>(null);
+    const requestControllerRef = useRef<AbortController | null>(null);
+    const onConfigLoadedRef = useRef(onConfigLoaded);
+    const onDocumentStateChangeRef = useRef(onDocumentStateChange);
+    onConfigLoadedRef.current = onConfigLoaded;
+    onDocumentStateChangeRef.current = onDocumentStateChange;
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
@@ -122,6 +163,46 @@ export default function OnlyOfficeEditor({
     // Initialize editor when script is loaded
     const initEditor = useCallback(async () => {
         const runId = ++initRunRef.current;
+        if (loadTimeoutRef.current !== null) {
+            window.clearTimeout(loadTimeoutRef.current);
+        }
+        requestControllerRef.current?.abort();
+        const requestController = new AbortController();
+        requestControllerRef.current = requestController;
+
+        let didTimeOut = false;
+        const timeoutId = window.setTimeout(() => {
+            if (runId !== initRunRef.current) {
+                return;
+            }
+
+            didTimeOut = true;
+            loadTimeoutRef.current = null;
+            requestController.abort();
+            if (requestControllerRef.current === requestController) {
+                requestControllerRef.current = null;
+            }
+            if (editorRef.current) {
+                try {
+                    editorRef.current.destroyEditor();
+                } catch {
+                    // ignore
+                }
+                editorRef.current = null;
+            }
+
+            setError(
+                "L'editor OnlyOffice non ha completato il caricamento entro 30 secondi. Verifica la connessione al servizio e riprova."
+            );
+            setLoading(false);
+        }, ONLYOFFICE_LOAD_TIMEOUT_MS);
+        loadTimeoutRef.current = timeoutId;
+        const clearLoadTimeout = () => {
+            window.clearTimeout(timeoutId);
+            if (loadTimeoutRef.current === timeoutId) {
+                loadTimeoutRef.current = null;
+            }
+        };
 
         try {
             setLoading(true);
@@ -149,6 +230,7 @@ export default function OnlyOfficeEditor({
                 headers: token
                     ? { Authorization: `Bearer ${token}` }
                     : {},
+                signal: requestController.signal,
             });
 
             if (!response.ok) {
@@ -171,13 +253,14 @@ export default function OnlyOfficeEditor({
             }
 
             const config: EditorConfig = await response.json();
-            if (runId !== initRunRef.current) {
+            if (requestControllerRef.current === requestController) {
+                requestControllerRef.current = null;
+            }
+            if (runId !== initRunRef.current || didTimeOut) {
                 return;
             }
 
-            if (onConfigLoaded) {
-                onConfigLoaded(config);
-            }
+            onConfigLoadedRef.current?.(config);
 
             // Destroy previous editor instance
             if (editorRef.current) {
@@ -207,17 +290,24 @@ export default function OnlyOfficeEditor({
                     token: config.token,
                     events: {
                         onAppReady: () => {
+                            if (runId !== initRunRef.current || didTimeOut) {
+                                return;
+                            }
+                            clearLoadTimeout();
+                            setError(null);
                             setLoading(false);
                         },
                         // eslint-disable-next-line @typescript-eslint/no-explicit-any
                         onDocumentStateChange: (event: any) => {
                             // event.data is true when document has unsaved changes
-                            if (onDocumentStateChange) {
-                                onDocumentStateChange(!!event?.data);
-                            }
+                            onDocumentStateChangeRef.current?.(!!event?.data);
                         },
                         // eslint-disable-next-line @typescript-eslint/no-explicit-any
                         onError: (event: any) => {
+                            if (runId !== initRunRef.current || didTimeOut) {
+                                return;
+                            }
+                            clearLoadTimeout();
                             console.error('OnlyOffice Error:', event);
                             // Detail error for debugging if it's an object
                             const detail = typeof event === 'object'
@@ -230,10 +320,14 @@ export default function OnlyOfficeEditor({
                 }
             );
         } catch (err) {
-            if (runId !== initRunRef.current) {
+            if (requestControllerRef.current === requestController) {
+                requestControllerRef.current = null;
+            }
+            if (runId !== initRunRef.current || didTimeOut) {
                 return;
             }
 
+            clearLoadTimeout();
             setError(
                 err instanceof Error
                     ? err.message
@@ -248,8 +342,6 @@ export default function OnlyOfficeEditor({
         libraryBlockId,
         documentId,
         editorContainerId,
-        onConfigLoaded,
-        onDocumentStateChange,
         onlyofficeApiUrl,
     ]);
 
@@ -258,6 +350,12 @@ export default function OnlyOfficeEditor({
 
         return () => {
             initRunRef.current += 1;
+            requestControllerRef.current?.abort();
+            requestControllerRef.current = null;
+            if (loadTimeoutRef.current !== null) {
+                window.clearTimeout(loadTimeoutRef.current);
+                loadTimeoutRef.current = null;
+            }
             if (editorRef.current) {
                 try {
                     editorRef.current.destroyEditor();
@@ -303,6 +401,8 @@ export default function OnlyOfficeEditor({
                         color="var(--accent-blue)"
                     />
                     <p
+                        role="status"
+                        aria-live="polite"
                         style={{
                             color: 'var(--text-muted)',
                             fontSize: '0.875rem',
@@ -331,6 +431,7 @@ export default function OnlyOfficeEditor({
                 >
                     <AlertCircle size={32} color="#ef4444" />
                     <p
+                        role="alert"
                         style={{
                             color: '#ef4444',
                             fontSize: '0.875rem',
