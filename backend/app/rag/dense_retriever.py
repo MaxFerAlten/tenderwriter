@@ -274,6 +274,87 @@ class DenseRetriever:
         )
         return texts, metadatas
 
+    def scroll_document_chunks(
+        self,
+        document_id: int,
+        collection: str = "documents",
+        batch_size: int = 256,
+    ) -> list[dict]:
+        """
+        Return every chunk payload of one document, ordered by ``chunk_index``.
+
+        Used to rebuild the whole document text (e.g. for full-document
+        context modes) without re-parsing the source file. Each item is a dict
+        with ``text`` and ``metadata`` keys.
+        """
+        if self.client is None:
+            raise RuntimeError("Dense retriever is not initialized")
+
+        full_name = f"{self.collection_prefix}{collection}"
+        scroll_filter = models.Filter(
+            must=[
+                models.FieldCondition(
+                    key="document_id",
+                    match=models.MatchValue(value=document_id),
+                )
+            ]
+        )
+
+        payloads: list[dict] = []
+        next_offset = None
+
+        while True:
+            response = self.client.scroll(
+                collection_name=full_name,
+                scroll_filter=scroll_filter,
+                limit=batch_size,
+                offset=next_offset,
+                with_payload=True,
+                with_vectors=False,
+            )
+
+            if isinstance(response, tuple):
+                points, next_offset = response
+            else:
+                points = getattr(response, "points", None)
+                next_offset = getattr(response, "next_page_offset", None)
+                if points is None:
+                    points = getattr(response, "result", None)
+
+            points = points or []
+
+            for point in points:
+                payload = getattr(point, "payload", None) or {}
+                text = payload.get("text")
+                if not isinstance(text, str) or not text.strip():
+                    continue
+                payloads.append(
+                    {
+                        "text": text,
+                        "metadata": {k: v for k, v in payload.items() if k != "text"},
+                    }
+                )
+
+            if next_offset is None:
+                break
+
+        def _chunk_index(item: dict) -> int:
+            raw = (item.get("metadata") or {}).get("chunk_index")
+            try:
+                return int(raw)
+            except (TypeError, ValueError):
+                return 0
+
+        payloads.sort(key=_chunk_index)
+
+        logger.info(
+            "Scrolled document chunks from Qdrant",
+            collection=full_name,
+            document_id=document_id,
+            count=len(payloads),
+        )
+        return payloads
+
     def search(
         self,
         query: str,

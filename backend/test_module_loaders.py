@@ -477,6 +477,8 @@ def load_rag_api_test_modules():
         temperature: float = 0.3
         retrievers: dict[str, bool] = field(default_factory=dict)
         fusion_weights: dict[str, float] = field(default_factory=dict)
+        document_id: int | None = None
+        context_mode: str = "chunks"
         anonymizer_enabled_override: bool | None = None
         route_key: str = "tender"
         tender_id: int | None = None

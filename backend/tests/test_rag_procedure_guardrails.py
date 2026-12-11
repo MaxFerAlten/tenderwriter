@@ -1476,6 +1476,7 @@ class RagEngineGuardrailValidationTests(unittest.IsolatedAsyncioTestCase):
                     "tecnici e gestionali in ordine di difficolta in 1000 parole"
                 ),
                 mode=QueryMode.QA,
+                active_profile_ids=(OSCAT_SCT_TOSCANA_PROFILE.profile_id,),
             ),
             context=context,
             answer=answer,
@@ -1530,6 +1531,7 @@ class RagEngineGuardrailValidationTests(unittest.IsolatedAsyncioTestCase):
 
     def test_guardrail_repairs_numeric_placeholder_instead_of_blocking(self) -> None:
         engine = HybridRAGEngine()
+        engine._pending_profile_ids = (OSCAT_SCT_TOSCANA_PROFILE.profile_id,)
         context = (
             "FACT_SHEET_START\n"
             "procedura: OSCAT\n"
@@ -2049,14 +2051,44 @@ class RagGuardrailBranchCoverageTests(unittest.TestCase):
         sheet = build_fact_sheet(
             [{"text": "Gara OSCAT con CIG B123456789.", "metadata": {}}],
             query="OSCAT",
+            active_profiles=OSCAT_PROFILE,
         )
         result = validate_guarded_answer(
             answer="La consegna avviene entro giorni dall'ordine.",
             fact_sheet=sheet,
             guarded=True,
+            active_profiles=OSCAT_PROFILE,
         )
         self.assertEqual(result.status, "BLOCK")
         self.assertIn("numeric_placeholder", result.failures)
+
+    def test_numeric_placeholder_is_allowed_when_procedure_is_unattributed(self) -> None:
+        sheet = FactSheet(
+            procedure_label="non_attribuibile",
+            status=FactStatus.NOT_DETECTED,
+        )
+        result = validate_guarded_answer(
+            answer="Il CIG non è stato rilevato.",
+            fact_sheet=sheet,
+            guarded=True,
+        )
+
+        self.assertEqual(result.status, "PASS")
+        self.assertNotIn("numeric_placeholder", result.failures)
+
+    def test_numeric_placeholder_is_allowed_without_an_attributed_procedure(self) -> None:
+        sheet = FactSheet(
+            procedure_label="non_attribuibile",
+            status=FactStatus.NOT_DETECTED,
+        )
+        result = validate_guarded_answer(
+            answer="Il CIG non è stato rilevato.",
+            fact_sheet=sheet,
+            guarded=True,
+        )
+
+        self.assertEqual(result.status, "PASS")
+        self.assertNotIn("numeric_placeholder", result.failures)
 
     def test_masked_cig_with_raw_value_is_blocked_and_repaired(self) -> None:
         sheet = build_fact_sheet(

@@ -19,7 +19,7 @@ from app.api.auth import UserResponse, get_current_user
 from app.api.tenders import check_tender_access
 from app.config import settings
 from app.db.database import get_db
-from app.models import AppSettings, SearchHistory, Tender, TenderPermission
+from app.models import AppSettings, Document, SearchHistory, Tender, TenderPermission
 from app.privacy_audit import persist_privacy_audit
 from app.privacy_policy import EffectivePrivacyPolicy, resolve_effective_privacy_policy
 from app.rag.engine import QueryMode, RAGQuery
@@ -81,6 +81,8 @@ class RAGQueryRequest(BaseModel):
     fusion_weights: dict[str, float] = {}
     route_key: str = "global"
     tender_id: int | None = None
+    document_id: int | None = None
+    context_mode: str = "chunks"
 
 
 class GenerateSectionRequest(BaseModel):
@@ -345,6 +347,20 @@ async def update_guardrail_config(
 
 
 _VALID_ROUTE_KEYS = ("tender", "global")
+_VALID_CONTEXT_MODES = ("chunks", "full_document")
+
+
+async def _load_accessible_document(
+    db: AsyncSession, document_id: int, current_user: UserResponse
+) -> Document:
+    """Load a document and enforce tender-level access when it belongs to one."""
+    result = await db.execute(select(Document).where(Document.id == document_id))
+    document = result.scalar_one_or_none()
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if document.tender_id is not None:
+        await check_tender_access(document.tender_id, current_user, db)
+    return document
 
 
 @router.post("/query", response_model=RAGResponse)
@@ -376,6 +392,21 @@ async def rag_query(
             status_code=400,
             detail="tender_id must be omitted when route_key='global'",
         )
+    if data.context_mode not in _VALID_CONTEXT_MODES:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Invalid context_mode: {data.context_mode}. "
+                f"Valid: {list(_VALID_CONTEXT_MODES)}"
+            ),
+        )
+    if data.context_mode == "full_document" and data.document_id is None:
+        raise HTTPException(
+            status_code=400,
+            detail="document_id is required when context_mode='full_document'",
+        )
+    if data.document_id is not None:
+        await _load_accessible_document(db, data.document_id, current_user)
 
     engine = request.app.state.rag_engine
     policy = await _resolve_runtime_privacy_policy(
@@ -395,6 +426,8 @@ async def rag_query(
     enforced_filters = dict(data.filters or {})
     if data.tender_id is not None:
         enforced_filters["tender_id"] = data.tender_id
+    if data.document_id is not None:
+        enforced_filters.setdefault("document_id", data.document_id)
 
     settings_snapshot = {
         "mode": data.mode,
@@ -407,6 +440,8 @@ async def rag_query(
         "stream": bool(data.stream),
         "route_key": data.route_key,
         "tender_id": data.tender_id,
+        "document_id": data.document_id,
+        "context_mode": data.context_mode,
     }
 
     active_profile_ids = await _resolve_active_profile_ids(db, data.tender_id)
@@ -420,6 +455,8 @@ async def rag_query(
         temperature=data.temperature,
         retrievers=data.retrievers,
         fusion_weights=data.fusion_weights,
+        document_id=data.document_id,
+        context_mode=data.context_mode,
         anonymizer_enabled_override=policy.anonymizer_enabled,
         route_key=policy.route_key,
         tender_id=policy.tender_id,
@@ -927,6 +964,69 @@ async def resolve_tender_scope(
         for tid, bucket in top
     ]
     return ResolveTenderScopeResponse(candidates=candidates)
+
+
+class RagDocumentSummary(BaseModel):
+    id: int
+    filename: str
+    doc_type: str | None = None
+    tender_id: int | None = None
+    chunk_count: int = 0
+    ingestion_status: str | None = None
+
+
+@router.get("/documents", response_model=list[RagDocumentSummary])
+async def list_rag_documents(
+    current_user: UserResponse = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """List documents the current user can search over (Customize document picker).
+
+    Admins see every document; regular users see library documents plus the
+    documents of the tenders they created or were granted access to.
+    """
+    accessible_query = select(Tender.id)
+    if current_user.role != "admin":
+        permitted_subq = select(TenderPermission.tender_id).where(
+            TenderPermission.user_id == current_user.id
+        )
+        accessible_query = accessible_query.where(
+            or_(
+                Tender.created_by == current_user.id,
+                Tender.id.in_(permitted_subq),
+            )
+        )
+    result = await db.execute(accessible_query)
+    accessible_tender_ids = {row.id for row in result}
+
+    document_query = select(Document).order_by(Document.id.desc()).limit(200)
+    if current_user.role != "admin":
+        if accessible_tender_ids:
+            document_query = document_query.where(
+                or_(
+                    Document.tender_id.is_(None),
+                    Document.tender_id.in_(accessible_tender_ids),
+                )
+            )
+        else:
+            document_query = document_query.where(Document.tender_id.is_(None))
+
+    result = await db.execute(document_query)
+    documents = result.scalars().all()
+
+    return [
+        RagDocumentSummary(
+            id=document.id,
+            filename=document.filename,
+            doc_type=document.doc_type,
+            tender_id=document.tender_id,
+            chunk_count=document.chunk_count or 0,
+            ingestion_status=(
+                document.ingestion_status.value if document.ingestion_status else None
+            ),
+        )
+        for document in documents
+    ]
 
 
 @router.get("/health")

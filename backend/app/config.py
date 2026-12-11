@@ -72,6 +72,8 @@ class Settings(BaseSettings):
     llama_max_tokens: int = 256
     llama_temperature: float = 0.3
     llama_stop_tokens: str = "</s>,<|im_end|>,<|endoftext|>"
+    # Bearer token for the default reasoning server (empty = no Authorization header).
+    llama_api_key: str = ""
 
     # --- Privacy Gateway / External LLM Routing ---
     anonymizer_enabled: bool = False
@@ -83,6 +85,10 @@ class Settings(BaseSettings):
     anonymizer_circuit_open_seconds: float = 30.0
     external_llm_url: str = ""
     external_llm_model: str = ""
+    external_llm_api_key: str = ""
+    # Local OpenAI-compatible endpoints may bypass the anonymizer when enabled.
+    external_llm_local_bypass_anonymizer: bool = True
+    external_llm_local_hosts: str = "127.0.0.1,localhost,host.docker.internal,::1"
     copilot_cli_url: str = "http://host.docker.internal:8091"
     copilot_cli_secret: str = ""
     copilot_auth_mode: str = "session"
@@ -164,7 +170,8 @@ class Settings(BaseSettings):
     # --- Chunking ---
     chunk_min_size: int = 200
     chunk_max_size: int = 1500
-    chunk_overlap: int = 100
+    chunk_overlap: int = 100  # legacy (unused); semantic overlap is chunk_overlap_sentences
+    chunk_overlap_sentences: int = 1
 
     # --- OnlyOffice ---
     onlyoffice_url: str = "http://localhost:8443"  # URL raggiungibile dal browser

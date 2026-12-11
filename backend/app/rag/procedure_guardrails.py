@@ -1715,7 +1715,13 @@ def validate_guarded_answer(
         and fact_sheet.status == FactStatus.CONFLICT
     ):
         failures.extend(_conflicted_protected_fact_failures(answer, fact_sheet))
-    if _PLACEHOLDER_RE.search(answer):
+    # Placeholders (unfilled CIG/day/amount templates) are only meaningful for
+    # an identified procedure. When the procedure label is unattributed
+    # (non_attribuibile) the retrieved context carries no tender data, so
+    # phrasing like "CIG non verificato" or "non rilevato" is a faithful report
+    # of missing data rather than a hallucinated placeholder. Skip the check,
+    # mirroring the conflict guard above.
+    if fact_sheet.procedure_label in known_labels and _PLACEHOLDER_RE.search(answer):
         failures.append("numeric_placeholder")
     if _MASKED_CIG_WITH_VALUE_RE.search(answer):
         failures.append("masked_cig_value")

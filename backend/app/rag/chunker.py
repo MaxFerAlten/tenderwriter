@@ -16,6 +16,10 @@ import structlog
 logger = structlog.get_logger()
 ChunkingMode = Literal["semantic", "deterministic"]
 
+# Matches PDF line-break hyphenation: word char + hyphen + whitespace + word
+# char (e.g. "Premat- urata"). Used to rejoin words split across a line break.
+_HYPHEN_BREAK_RE = re.compile(r"(\w)-\s+(\w)")
+
 
 @dataclass
 class ChunkMetadata:
@@ -74,6 +78,25 @@ class SemanticChunker:
         sentences = re.split(r"(?<=[.!?;:])\s+", text.strip())
         return [s.strip() for s in sentences if s.strip()]
 
+    def _repair_hyphenation(self, text: str) -> str:
+        """Rejoin PDF line-break hyphens: 'Premat- urata' -> 'Prematura'.
+
+        Only joins when a hyphen is glued to the preceding word and followed by
+        whitespace (the classic line-break pattern). Spaced dashes (' - ') and
+        in-word hyphens ('e-mail') are left untouched. Digit-digit ranges
+        ('2024- 2025') are preserved to avoid mangling numbers.
+        """
+        if "-" not in text:
+            return text
+
+        def _join(match: re.Match) -> str:
+            before, after = match.group(1), match.group(2)
+            if before.isdigit() and after.isdigit():
+                return match.group(0)
+            return f"{before}{after}"
+
+        return _HYPHEN_BREAK_RE.sub(_join, text)
+
     def _cosine_similarity(self, vec_a, vec_b) -> float:
         """Compute cosine similarity between two vectors."""
         import numpy as np
@@ -106,6 +129,7 @@ class SemanticChunker:
         if not text.strip():
             return []
 
+        text = self._repair_hyphenation(text)
         sentences = self._split_sentences(text)
 
         if len(sentences) <= 1:
@@ -126,6 +150,8 @@ class SemanticChunker:
         prepared: list[tuple[list[str], ChunkMetadata]] = []
         all_sentences: list[str] = []
         for text, metadata in inputs:
+            text = self._repair_hyphenation(text)
+            text = self._repair_hyphenation(text)
             sentences = self._split_sentences(text)
             if not sentences:
                 continue
@@ -157,6 +183,8 @@ class SemanticChunker:
                     )
                 chunks.extend(input_chunks)
                 offset = end
+
+        chunks = self._merge_short_chunks(chunks)
 
         for chunk_index, chunk in enumerate(chunks):
             chunk.metadata.chunk_index = chunk_index
@@ -232,7 +260,14 @@ class SemanticChunker:
         base_metadata: ChunkMetadata,
         embeddings,
     ) -> list[TextChunk]:
-        """Chunk sentences using embeddings already computed by the caller."""
+        """Chunk sentences using embeddings already computed by the caller.
+
+        Topic shifts (similarity below the threshold) define preferred chunk
+        boundaries, but a boundary is only honoured once the running chunk has
+        reached ``min_chunk_size``. Heavily fragmented text (common with PDF
+        extractions) is therefore merged upward instead of yielding tiny
+        chunks, while ``max_chunk_size`` is always respected.
+        """
 
         # Find split points by measuring similarity between consecutive sentences
         split_points: list[int] = []
@@ -241,50 +276,114 @@ class SemanticChunker:
             if sim < self.similarity_threshold:
                 split_points.append(i)
 
-        # Build chunks from split points
-        chunks: list[TextChunk] = []
-        start = 0
-        for split_idx in split_points:
-            chunk_text = " ".join(sentences[start:split_idx])
+        bounds = [0, *split_points, len(sentences)]
+        segments = [
+            " ".join(sentences[bounds[i] : bounds[i + 1]]).strip()
+            for i in range(len(bounds) - 1)
+        ]
+        segments = [segment for segment in segments if segment]
+        if not segments:
+            return []
 
-            # Enforce min/max size constraints
-            if len(chunk_text) < self.min_chunk_size and chunks:
-                # Merge with previous chunk if too small
-                prev = chunks[-1]
-                prev.text = prev.text + " " + chunk_text
-                # Enforce max size — if merged chunk too big, keep separate
-                if len(prev.text) > self.max_chunk_size:
-                    prev.text = prev.text[: -len(chunk_text) - 1]
-                    meta = ChunkMetadata(**{k: v for k, v in base_metadata.__dict__.items()})
-                    meta.chunk_index = len(chunks)
-                    chunks.append(TextChunk(text=chunk_text, metadata=meta))
-            else:
-                meta = ChunkMetadata(**{k: v for k, v in base_metadata.__dict__.items()})
-                meta.chunk_index = len(chunks)
-                chunks.append(TextChunk(text=chunk_text, metadata=meta))
+        # Greedily group segments. Close a chunk at a topic shift only when the
+        # running chunk is already >= min_chunk_size; always close before max.
+        chunk_texts: list[str] = []
+        current: list[str] = []
+        current_len = 0
+        for segment in segments:
+            added = len(segment) + (1 if current else 0)
+            if current and (
+                current_len + added > self.max_chunk_size
+                or current_len >= self.min_chunk_size
+            ):
+                chunk_texts.append(" ".join(current))
+                current = []
+                current_len = 0
+                added = len(segment)
+            current.append(segment)
+            current_len += added
+        if current:
+            chunk_texts.append(" ".join(current))
 
-            start = split_idx
+        # Fold a too-small trailing chunk into the previous one when it fits.
+        if (
+            len(chunk_texts) >= 2
+            and len(chunk_texts[-1]) < self.min_chunk_size
+            and len(chunk_texts[-2]) + 1 + len(chunk_texts[-1]) <= self.max_chunk_size
+        ):
+            chunk_texts[-2] = f"{chunk_texts[-2]} {chunk_texts[-1]}"
+            chunk_texts.pop()
 
-        # Remaining text
-        if start < len(sentences):
-            remaining = " ".join(sentences[start:])
-            if remaining.strip():
-                meta = ChunkMetadata(**{k: v for k, v in base_metadata.__dict__.items()})
-                meta.chunk_index = len(chunks)
-                chunks.append(TextChunk(text=remaining, metadata=meta))
+        chunk_texts = self._apply_overlap(chunk_texts)
 
         # Final pass: split any chunks that exceed max_chunk_size
-        final_chunks = []
-        for chunk in chunks:
-            if len(chunk.text) > self.max_chunk_size:
-                sub_chunks = self._split_oversized(chunk.text, base_metadata, len(final_chunks))
+        final_chunks: list[TextChunk] = []
+        for text in chunk_texts:
+            if len(text) > self.max_chunk_size:
+                sub_chunks = self._split_oversized(text, base_metadata, len(final_chunks))
                 final_chunks.extend(sub_chunks)
             else:
-                chunk.metadata.chunk_index = len(final_chunks)
-                final_chunks.append(chunk)
+                meta = ChunkMetadata(**{k: v for k, v in base_metadata.__dict__.items()})
+                meta.chunk_index = len(final_chunks)
+                final_chunks.append(TextChunk(text=text, metadata=meta))
 
         logger.debug("Semantic chunking complete", num_chunks=len(final_chunks))
         return final_chunks
+
+    def _apply_overlap(self, chunk_texts: list[str]) -> list[str]:
+        """Prepend the last ``overlap_sentences`` sentences of the previous chunk.
+
+        Overlap keeps boundary context recallable across adjacent chunks. It is
+        skipped for a candidate chunk when the overlap would exceed
+        ``max_chunk_size``.
+        """
+        if self.overlap_sentences <= 0 or len(chunk_texts) < 2:
+            return chunk_texts
+
+        result: list[str] = []
+        prev_sentences: list[str] = []
+        for text in chunk_texts:
+            sentences = self._split_sentences(text)
+            if result and prev_sentences:
+                overlap = prev_sentences[-self.overlap_sentences :]
+                candidate = " ".join([*overlap, *sentences])
+                if len(candidate) <= self.max_chunk_size:
+                    text = candidate
+                    sentences = self._split_sentences(text)
+            result.append(text)
+            prev_sentences = sentences
+        return result
+
+    def _merge_short_chunks(self, chunks: list[TextChunk]) -> list[TextChunk]:
+        """Fold chunks below ``min_chunk_size`` into the previous chunk.
+
+        ``chunk_inputs`` chunks each document input independently, so a short
+        input (a title-only section, a sparse page, or a PDF extraction artefact)
+        yields a tiny chunk that the per-call greedy loop cannot fill. This pass
+        absorbs such a chunk into the preceding one — and lets a leading short
+        chunk absorb the chunk after it — while respecting ``max_chunk_size``, so
+        the minimum size holds document-wide rather than only within a call. Two
+        chunks that are both at or above the minimum are never merged.
+        """
+        if len(chunks) <= 1:
+            return chunks
+
+        merged: list[TextChunk] = []
+        for chunk in chunks:
+            previous = merged[-1] if merged else None
+            if (
+                previous is not None
+                and (
+                    len(chunk.text) < self.min_chunk_size
+                    or len(previous.text) < self.min_chunk_size
+                )
+                and len(previous.text) + 1 + len(chunk.text) <= self.max_chunk_size
+            ):
+                previous.text = f"{previous.text} {chunk.text}"
+            else:
+                merged.append(chunk)
+
+        return merged
 
     def _fixed_size_chunk(
         self,

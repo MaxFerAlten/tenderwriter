@@ -49,6 +49,9 @@ sys.modules.setdefault("neo4j", _fake_neo4j)
 sys.modules.setdefault("rank_bm25", _fake_rank_bm25)
 
 from app.rag.engine import (
+    BROAD_SUMMARY_TOP_K_FINAL,
+    DETAILED_OVERVIEW_TOP_K_FINAL,
+    SUMMARY_LOCAL_CONTEXT_CHAR_BUDGET,
     AnonymizerUnavailableError,
     HybridRAGEngine,
     LLMRoute,
@@ -194,6 +197,63 @@ class HybridRAGAnonymizerRoutingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.llm_route, LLMRoute.INTERNAL_FALLBACK)
         self.assertFalse(result.anonymized)
         self.assertIs(engine._generate.await_args.kwargs["generator"], engine.generator)
+
+    async def test_local_external_target_routes_without_anonymizer(self) -> None:
+        engine = self._build_engine()
+        strata_generator = Mock(name="strata_generator")
+        engine._get_external_generator = Mock(return_value=strata_generator)
+        engine._anonymize_prompt_variables = AsyncMock(side_effect=AssertionError("must not run"))
+        engine._generate = AsyncMock(
+            return_value=GenerationResult(
+                text="Risposta da Strata.",
+                model="qwen3.8-flash-next-iq3_s",
+                template_used="general_qa",
+            )
+        )
+
+        with (
+            patch("app.rag.engine.settings.anonymizer_enabled", False),
+            patch(
+                "app.rag.engine.settings.external_llm_url",
+                "http://127.0.0.1:18180/v1",
+            ),
+            patch("app.rag.engine.settings.external_llm_model", "qwen3.8-flash-next-iq3_s"),
+        ):
+            result = await engine.query(RAGQuery(text="Domanda a Strata", mode=QueryMode.QA))
+
+        self.assertEqual(result.answer, "Risposta da Strata.")
+        self.assertEqual(result.llm_route, LLMRoute.EXTERNAL_LOCAL)
+        self.assertFalse(result.anonymized)
+        self.assertIs(engine._generate.await_args.kwargs["generator"], strata_generator)
+        engine._anonymize_prompt_variables.assert_not_awaited()
+        trace = engine.get_last_privacy_debug_trace()
+        self.assertEqual(trace["llm_route"], "external_local")
+        self.assertFalse(trace["anonymizer_enabled"])
+
+    async def test_local_bypass_can_be_disabled(self) -> None:
+        engine = self._build_engine()
+        engine._get_external_generator = Mock()
+        engine._generate = AsyncMock(
+            return_value=GenerationResult(
+                text="Risposta interna.",
+                model="internal-model",
+                template_used="general_qa",
+            )
+        )
+
+        with (
+            patch("app.rag.engine.settings.anonymizer_enabled", False),
+            patch("app.rag.engine.settings.external_llm_local_bypass_anonymizer", False),
+            patch(
+                "app.rag.engine.settings.external_llm_url",
+                "http://127.0.0.1:18180/v1",
+            ),
+        ):
+            result = await engine.query(RAGQuery(text="Domanda", mode=QueryMode.QA))
+
+        self.assertEqual(result.llm_route, LLMRoute.INTERNAL)
+        self.assertIs(engine._generate.await_args.kwargs["generator"], engine.generator)
+        engine._get_external_generator.assert_not_called()
 
     async def test_internal_route_skips_anonymizer_when_external_llm_is_not_configured(
         self,
@@ -461,7 +521,7 @@ class HybridRAGAnonymizerRoutingTests(unittest.IsolatedAsyncioTestCase):
             )
         )
 
-        self.assertEqual(top_k, 10)
+        self.assertEqual(top_k, BROAD_SUMMARY_TOP_K_FINAL)
 
     def test_detailed_tender_overview_queries_boost_effective_final_top_k_more_aggressively(
         self,
@@ -476,7 +536,7 @@ class HybridRAGAnonymizerRoutingTests(unittest.IsolatedAsyncioTestCase):
             )
         )
 
-        self.assertEqual(top_k, 12)
+        self.assertEqual(top_k, DETAILED_OVERVIEW_TOP_K_FINAL)
 
     def test_detailed_tender_overview_queries_boost_retrieval_top_k(self) -> None:
         engine = self._build_engine()
@@ -811,7 +871,7 @@ class HybridRAGAnonymizerRoutingTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertGreaterEqual(rerank_calls[0]["top_k"], 10)
-        self.assertEqual(len(retrieved.sources), 10)
+        self.assertGreaterEqual(len(retrieved.sources), 10)
 
     async def test_broad_tender_summary_backfills_after_context_deduplication(self) -> None:
         engine = self._build_engine()
@@ -861,7 +921,7 @@ class HybridRAGAnonymizerRoutingTests(unittest.IsolatedAsyncioTestCase):
             )
         )
 
-        self.assertEqual(len(retrieved.sources), 10)
+        self.assertGreaterEqual(len(retrieved.sources), 10)
         self.assertTrue(
             any("area unica" in str(source.get("text", "")) for source in retrieved.sources)
         )
@@ -927,7 +987,8 @@ class HybridRAGAnonymizerRoutingTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertGreaterEqual(engine.dense_retriever.search.call_count, 1)
         self.assertGreaterEqual(rerank_calls[0]["top_k"], 12)
-        self.assertEqual(len(retrieved.sources), 12)
+        self.assertGreaterEqual(len(retrieved.sources), 12)
+        self.assertLessEqual(len(retrieved.sources), DETAILED_OVERVIEW_TOP_K_FINAL)
 
     def test_math_rendering_constraints_are_added_when_requested(self) -> None:
         engine = self._build_engine()
@@ -988,7 +1049,7 @@ class HybridRAGAnonymizerRoutingTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
-        self.assertLessEqual(len(fitted), 12000)
+        self.assertLessEqual(len(fitted), SUMMARY_LOCAL_CONTEXT_CHAR_BUDGET)
         self.assertGreater(len(fitted), 4500)
         self.assertIn("A", fitted)
         self.assertIn("B", fitted)

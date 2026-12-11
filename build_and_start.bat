@@ -6,6 +6,33 @@ if errorlevel 1 (
     exit /b 1
 )
 
+REM ============================================================
+REM TenderWriter - avvio stack Docker
+REM
+REM   build_and_start.bat            apre la GUI con l'interruttore ON/OFF per ogni
+REM                                  servizio (utility\compose_gui.ps1); da li' premi
+REM                                  "Build + Avvia" sui servizi che hai acceso.
+REM   build_and_start.bat --dry-run  GUI in dry-run: mostra i comandi, non esegue docker.
+REM   build_and_start.bat --cli      vecchio flusso a riga di comando (tutti i servizi).
+REM ============================================================
+
+if /I "%~1"=="--cli" goto cli
+if /I "%~1"=="-cli" goto cli
+
+set "GUI_ARGS="
+if /I "%~1"=="--dry-run" set "GUI_ARGS=-DryRun"
+if /I "%~1"=="-dry-run" set "GUI_ARGS=-DryRun"
+
+set "PSCMD=powershell"
+where pwsh >nul 2>nul && set "PSCMD=pwsh"
+
+echo =========================================
+echo Selection GUI - docker services
+echo =========================================
+"%PSCMD%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0utility\compose_gui.ps1" %GUI_ARGS%
+exit /b %ERRORLEVEL%
+
+:cli
 echo =========================================
 echo Starting Docker build and startup process
 echo =========================================
@@ -168,3 +195,5 @@ echo Frontend: http://localhost:3000
 echo Backend:  http://localhost:8000/docs
 echo.
 echo Process completed!
+popd
+exit /b 0

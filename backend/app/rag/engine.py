@@ -19,6 +19,7 @@ from difflib import SequenceMatcher
 from enum import Enum
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 import httpx
 import structlog
@@ -124,9 +125,14 @@ APPROX_WORDS_PER_LINE = 8
 LONG_FORM_INTERNAL_INITIAL_TOKEN_CAP = 1536
 LONG_FORM_INTERNAL_PASS_TOKEN_CAP = 512
 LOCAL_CONTEXT_CHAR_BUDGET = 4500
-SUMMARY_LOCAL_CONTEXT_CHAR_BUDGET = 12000
-BROAD_SUMMARY_TOP_K_FINAL = 10
-DETAILED_OVERVIEW_TOP_K_FINAL = 12
+SUMMARY_LOCAL_CONTEXT_CHAR_BUDGET = 16000
+# Hard ceiling for the full-document context mode: ~240k chars ≈ 60k tokens,
+# sized to fit the local llama context window (64k) together with prompt and
+# completion. Larger documents are truncated at a paragraph boundary.
+FULL_DOCUMENT_CONTEXT_CHAR_BUDGET = 240_000
+FULL_DOCUMENT_HEADING_MIN_CHARS = 8
+BROAD_SUMMARY_TOP_K_FINAL = 16
+DETAILED_OVERVIEW_TOP_K_FINAL = 18
 DETAILED_OVERVIEW_RETRIEVAL_TOP_K = 30
 LONGFORM_TENDER_SYNTHESIS_MIN_WORDS = 800
 LONGFORM_TENDER_REQUIRED_COVERAGE_SLOTS = frozenset(
@@ -230,6 +236,7 @@ class LLMRoute(str, Enum):
     INTERNAL = "internal"
     EXTERNAL = "external"
     EXTERNAL_ANONYMIZED = "external_anonymized"
+    EXTERNAL_LOCAL = "external_local"
     INTERNAL_FALLBACK = "internal_fallback"
 
 
@@ -257,6 +264,11 @@ class RAGQuery:
     retrievers: dict[str, bool] = field(default_factory=dict)
     fusion_weights: dict[str, float] = field(default_factory=dict)
     stream: bool = False
+    # Full-document context mode: when ``context_mode`` is "full_document",
+    # the whole ingested document (``document_id``) is rebuilt from its stored
+    # Qdrant chunks and used as context instead of top-k retrieval.
+    document_id: int | None = None
+    context_mode: str = "chunks"
     anonymizer_enabled_override: bool | None = None
     route_key: str = "tender"
     tender_id: int | None = None
@@ -406,6 +418,7 @@ class HybridRAGEngine:
                     embedder=None,
                     min_chunk_size=settings.chunk_min_size,
                     max_chunk_size=settings.chunk_max_size,
+                    overlap_sentences=settings.chunk_overlap_sentences,
                 )
 
                 # Qdrant payload access supports sparse bootstrap without loading embeddings.
@@ -444,6 +457,7 @@ class HybridRAGEngine:
                 self.generator = Generator(
                     base_url=settings.llama_server_url,
                     model=settings.llama_model,
+                    api_key=getattr(settings, "llama_api_key", "") or None,
                     timeout=settings.llama_timeout,
                 )
 
@@ -809,6 +823,15 @@ class HybridRAGEngine:
     ) -> RetrievedContext:
         if self._is_lexical_only_query(rag_query):
             await self._refresh_sparse_index_if_needed(db_session=db_session)
+
+        if rag_query.context_mode == "full_document" and rag_query.document_id is not None:
+            full_document = self._retrieve_full_document_context(rag_query)
+            if full_document is not None:
+                return full_document
+            logger.warning(
+                "Full-document context unavailable; falling back to chunk retrieval",
+                document_id=rag_query.document_id,
+            )
 
         retrieval_query = self._query_text_for_retrieval(rag_query.text)
         retrieval_queries = self._retrieval_queries_for(
@@ -1200,6 +1223,124 @@ class HybridRAGEngine:
             coverage=coverage,
             accumulator=accumulator,
         )
+
+    def _retrieve_full_document_context(
+        self,
+        rag_query: RAGQuery,
+    ) -> RetrievedContext | None:
+        """Rebuild the whole document from its stored chunks as Markdown context.
+
+        Returns ``None`` when the document has no retrievable chunks so the
+        caller can fall back to regular top-k retrieval.
+        """
+        if not self.dense_retriever:
+            return None
+        scroll = getattr(self.dense_retriever, "scroll_document_chunks", None)
+        if not callable(scroll):
+            return None
+
+        try:
+            chunks = scroll(rag_query.document_id)
+        except Exception as e:
+            logger.warning("Full-document chunk scroll failed", error=str(e))
+            return None
+
+        if not chunks:
+            return None
+
+        markdown = self._build_full_document_markdown(
+            chunks,
+            document_id=rag_query.document_id,
+        )
+        if len(markdown) > FULL_DOCUMENT_CONTEXT_CHAR_BUDGET:
+            logger.warning(
+                "Full-document context truncated to budget",
+                document_id=rag_query.document_id,
+                original_chars=len(markdown),
+                budget=FULL_DOCUMENT_CONTEXT_CHAR_BUDGET,
+            )
+            markdown = self._truncate_at_paragraph_boundary(
+                markdown,
+                FULL_DOCUMENT_CONTEXT_CHAR_BUDGET,
+            )
+
+        sources = self._full_document_source_items(rag_query)
+        return RetrievedContext(context=markdown, sources=sources)
+
+    def _build_full_document_markdown(
+        self,
+        chunks: list[dict],
+        *,
+        document_id: int | None,
+    ) -> str:
+        """Assemble ordered chunk payloads into a single Markdown document."""
+        title = ""
+        for chunk in chunks:
+            filename = str((chunk.get("metadata") or {}).get("filename") or "").strip()
+            if filename:
+                title = filename
+                break
+        if not title:
+            title = f"document-{document_id}" if document_id is not None else "document"
+
+        lines = [f"# {title}", ""]
+        previous_section: str | None = None
+        for chunk in chunks:
+            text = str(chunk.get("text") or "").strip()
+            if not text:
+                continue
+            metadata = chunk.get("metadata") or {}
+            section = " ".join(str(metadata.get("section_title") or "").split())
+            if (
+                section
+                and section != previous_section
+                and len(section) >= FULL_DOCUMENT_HEADING_MIN_CHARS
+                and " " in section
+            ):
+                lines.extend([f"## {section}", ""])
+                previous_section = section
+            lines.extend([text, ""])
+
+        return "\n".join(lines).rstrip() + "\n"
+
+    def _truncate_at_paragraph_boundary(self, text: str, budget: int) -> str:
+        """Cut at the last paragraph boundary below ``budget`` and mark the cut."""
+        if len(text) <= budget:
+            return text
+        window = text[:budget]
+        boundary = max(window.rfind("\n\n"), window.rfind("\n"))
+        if boundary < budget // 2:
+            boundary = budget
+        truncated = window[:boundary].rstrip()
+        return truncated + "\n\n[Documento troncato: supera il budget di contesto configurato.]\n"
+
+    def _full_document_source_items(self, rag_query: RAGQuery) -> list[dict]:
+        """Relevant chunk excerpts for the sources panel, scoped to the document."""
+        if not self.dense_retriever:
+            return []
+        try:
+            raw = self.dense_retriever.search(
+                query=rag_query.text,
+                top_k=self._effective_final_top_k(rag_query),
+                filters={"document_id": rag_query.document_id},
+            )
+        except Exception as e:
+            logger.warning("Full-document source search failed", error=str(e))
+            return []
+
+        sources = []
+        for hit in raw:
+            text = str(getattr(hit, "text", "") or "")
+            sources.append(
+                {
+                    "text": text[:200] + "..." if len(text) > 200 else text,
+                    "score": float(getattr(hit, "score", 0.0) or 0.0),
+                    "metadata": getattr(hit, "metadata", {}) or {},
+                    "retriever_sources": ["dense"],
+                    "source_scores": {"dense": 1.0},
+                }
+            )
+        return sources
 
     def _apply_accumulator_context(
         self,
@@ -2214,6 +2355,36 @@ class HybridRAGEngine:
             return True
         return bool(settings.external_llm_url.strip())
 
+    @staticmethod
+    def _external_target_base_url(rag_query: RAGQuery | None) -> str:
+        if rag_query and rag_query.external_target_url:
+            return (rag_query.external_target_url or "").strip()
+        return (settings.external_llm_url or "").strip()
+
+    def _is_local_external_target(self, rag_query: RAGQuery | None) -> bool:
+        """True when the configured external target cannot leave this machine.
+
+        Loopback and docker-host targets (a local OpenAI-compatible server such
+        as Strata) may use the external route without the anonymizer hop.
+        """
+        if not getattr(settings, "external_llm_local_bypass_anonymizer", False):
+            return False
+        base_url = self._external_target_base_url(rag_query)
+        if not base_url:
+            return False
+        try:
+            hostname = (urlsplit(base_url).hostname or "").strip().lower()
+        except ValueError:
+            return False
+        if not hostname:
+            return False
+        local_hosts = {
+            host.strip().lower()
+            for host in (getattr(settings, "external_llm_local_hosts", "") or "").split(",")
+            if host.strip()
+        }
+        return hostname in local_hosts
+
     def _mask_session_token(self, session_id: str | None) -> str | None:
         if not session_id:
             return None
@@ -2363,7 +2534,7 @@ class HybridRAGEngine:
             rag_query.external_target_model or settings.external_llm_model or settings.llama_model
         )
         provider = (rag_query.external_target_provider or "llama").strip().lower()
-        api_key = (rag_query.external_target_api_key or "").strip()
+        api_key = (rag_query.external_target_api_key or settings.external_llm_api_key or "").strip()
         timeout = (
             rag_query.external_target_timeout_ms / 1000
             if rag_query.external_target_timeout_ms
@@ -2456,6 +2627,21 @@ class HybridRAGEngine:
                     prompt_variables=None,
                     note=f"fallback to internal because anonymizer failed: {exc}",
                 )
+        elif (
+            self._has_external_llm(rag_query)
+            and self._is_local_external_target(rag_query)
+        ):
+            generator = self._get_external_generator(rag_query)
+            llm_route = LLMRoute.EXTERNAL_LOCAL
+            self._set_last_privacy_debug_trace(
+                rag_query=rag_query,
+                llm_route=llm_route,
+                anonymizer_enabled=False,
+                anonymized=False,
+                session_id=None,
+                prompt_variables=None,
+                note="external local target used; anonymizer hop not required",
+            )
         else:
             self._set_last_privacy_debug_trace(
                 rag_query=rag_query,
@@ -2718,7 +2904,10 @@ class HybridRAGEngine:
 
     def _supports_large_long_form_generation(self, generator: Generator) -> bool:
         provider = (getattr(generator, "provider", "llama") or "llama").strip().lower()
-        return provider in {"openrouter", "openai", "anthropic"}
+        # "external-config" is the generic label for OpenAI-compatible targets
+        # (gateway-managed, e.g. the local long-form model). These support large
+        # long-form generation like the hosted providers, so raise their budget.
+        return provider in {"openrouter", "openai", "anthropic", "external-config"}
 
     def _continuation_attempt_budget(self, target_words: int) -> int:
         if target_words <= 0:
@@ -2759,9 +2948,18 @@ class HybridRAGEngine:
         if rag_query.mode != QueryMode.QA:
             return None
 
+        if rag_query.context_mode == "full_document":
+            if self._query_requests_broad_summary(rag_query.text):
+                base = BROAD_SUMMARY_DEFAULT_MAX_TOKENS
+            else:
+                base = DETAILED_OVERVIEW_DEFAULT_MAX_TOKENS
+            if self._supports_large_long_form_generation(generator):
+                return max(base, 6144)
+            return max(base, 2048)
+
         if self._query_requests_structured_tender_overview(rag_query.text):
             if self._supports_large_long_form_generation(generator):
-                return max(DETAILED_OVERVIEW_DEFAULT_MAX_TOKENS, 1536)
+                return max(DETAILED_OVERVIEW_DEFAULT_MAX_TOKENS, 6144)
             return DETAILED_OVERVIEW_DEFAULT_MAX_TOKENS
 
         if self._query_requests_broad_summary(rag_query.text):
@@ -3034,6 +3232,11 @@ class HybridRAGEngine:
         generator: Generator,
         rag_query: RAGQuery | None = None,
     ) -> str:
+        if rag_query is not None and rag_query.context_mode == "full_document":
+            # The full-document budget is already applied at assembly time;
+            # do not truncate the rebuilt document again here.
+            return (context or "").strip()
+
         if (getattr(generator, "provider", "") or "").strip().lower() == "copilot":
             normalized = (context or "").strip()
             copilot_budget = (
@@ -3306,6 +3509,10 @@ class HybridRAGEngine:
         return self._query_requests_broad_summary(rag_query.text)
 
     def _query_uses_procedure_guardrails(self, rag_query: RAGQuery) -> bool:
+        if rag_query.context_mode == "full_document":
+            # Whole-document summaries must not be blocked or fact-sheet-gated
+            # by the tender-procedure guardrails.
+            return False
         cfg = normalize_guardrail_config(rag_query.guardrail_config)
         if not cfg["enabled"]:
             return False

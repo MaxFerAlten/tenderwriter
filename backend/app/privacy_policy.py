@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -47,6 +48,30 @@ def _is_external_target(target: AIGatewayTarget) -> bool:
     if provider and provider not in {"llama", "ollama"}:
         return True
     return target.base_url.rstrip("/") != settings.llama_server_url.rstrip("/")
+
+
+def _local_external_hosts() -> set[str]:
+    return {
+        host.strip().lower()
+        for host in (getattr(settings, "external_llm_local_hosts", "") or "").split(",")
+        if host.strip()
+    }
+
+
+def _is_local_target_url(base_url: str | None) -> bool:
+    """True when a target URL cannot leave this machine (loopback / docker host)."""
+    if not getattr(settings, "external_llm_local_bypass_anonymizer", False):
+        return False
+    normalized = (base_url or "").strip()
+    if not normalized:
+        return False
+    if "://" not in normalized:
+        normalized = f"http://{normalized}"
+    try:
+        hostname = (urlsplit(normalized).hostname or "").strip().lower()
+    except ValueError:
+        return False
+    return bool(hostname) and hostname in _local_external_hosts()
 
 
 def _effective_target_provider(target: AIGatewayTarget) -> str | None:
@@ -141,7 +166,11 @@ async def resolve_effective_privacy_policy(
         nonlocal explicit_mode
         nonlocal anonymizer_enabled
         mode = rule.get("mode")
-        if isinstance(mode, str) and mode in {"internal_only", "external_anonymized"}:
+        if isinstance(mode, str) and mode in {
+            "internal_only",
+            "external_anonymized",
+            "external_local",
+        }:
             policy.mode = mode
             explicit_mode = True
             source_notes.append(f"{label}.mode")
@@ -161,21 +190,30 @@ async def resolve_effective_privacy_policy(
         )
 
     policy.anonymizer_enabled = anonymizer_enabled
+    local_target = _is_local_target_url(policy.target_base_url)
     if policy.mode != "internal_only" and not policy.target_base_url:
         policy.mode = "internal_only"
         source_notes.append("security.no_external_target_available")
-    elif (
-        not explicit_mode
-        and policy.mode == "internal_only"
-        and policy.target_base_url
-        and policy.anonymizer_enabled
-    ):
-        policy.mode = "external_anonymized"
-        source_notes.append("policy.default_external_anonymized")
+    elif not explicit_mode and policy.mode == "internal_only" and policy.target_base_url:
+        if policy.anonymizer_enabled:
+            policy.mode = "external_anonymized"
+            source_notes.append("policy.default_external_anonymized")
+        elif local_target:
+            policy.mode = "external_local"
+            source_notes.append("privacy.local_external_target_no_anonymizer")
+        else:
+            source_notes.append("security.cleartext_external_blocked")
+    elif explicit_mode and policy.mode == "external_local" and not local_target:
+        policy.mode = "internal_only"
+        source_notes.append("security.external_local_mode_requires_local_target")
 
     if policy.mode == "external_anonymized" and not policy.anonymizer_enabled:
-        policy.mode = "internal_only"
-        source_notes.append("security.cleartext_external_blocked")
+        if local_target:
+            policy.mode = "external_local"
+            source_notes.append("privacy.local_external_target_no_anonymizer")
+        else:
+            policy.mode = "internal_only"
+            source_notes.append("security.cleartext_external_blocked")
 
     policy.sources = source_notes
     return policy
