@@ -565,7 +565,7 @@ class GraphRetriever:
         async with self._driver.session() as session:
             cursor = await session.run(
                 cypher,
-                parameters_={
+                parameters={
                     "keywords": keywords,
                     "limit": max(top_k * 3, top_k),
                     "tender_id": tender_id_filter,
@@ -777,7 +777,7 @@ class GraphRetriever:
 
         results: list[GraphSearchResult] = []
         async with self._driver.session() as session:
-            cursor = await session.run(cypher, parameters_={"tender_id": tender_id})
+            cursor = await session.run(cypher, parameters={"tender_id": tender_id})
             records = await cursor.data()
 
             for record in records:
@@ -856,7 +856,7 @@ class GraphRetriever:
 
         results: list[GraphSearchResult] = []
         async with self._driver.session() as session:
-            cursor = await session.run(cypher, parameters_={"query": query, "top_k": top_k})
+            cursor = await session.run(cypher, parameters={"query": query, "top_k": top_k})
             records = await cursor.data()
 
             for record in records:
@@ -922,7 +922,7 @@ class GraphRetriever:
             ELSE raw_keywords
         END AS keywords
         MATCH (t:TeamMember)
-        WHERE any(kw IN $keywords WHERE
+        WHERE any(kw IN keywords WHERE
                toLower(t.name) CONTAINS kw
                OR toLower(t.title) CONTAINS kw
                OR ANY(skill IN t.skills WHERE toLower(skill) CONTAINS kw))
@@ -936,7 +936,7 @@ class GraphRetriever:
 
         results: list[GraphSearchResult] = []
         async with self._driver.session() as session:
-            cursor = await session.run(cypher, parameters_={"query": query, "top_k": top_k})
+            cursor = await session.run(cypher, parameters={"query": query, "top_k": top_k})
             records = await cursor.data()
 
             for record in records:
@@ -1016,7 +1016,7 @@ class GraphRetriever:
         async with self._driver.session() as session:
             cursor = await session.run(
                 cypher,
-                parameters_={
+                parameters={
                     "keywords": keywords,
                     "limit": top_k,
                     "tender_id": tender_id_filter,

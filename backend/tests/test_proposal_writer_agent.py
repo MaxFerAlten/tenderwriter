@@ -64,6 +64,9 @@ class _StubScalars:
     def all(self) -> list[Any]:
         return list(self._rows)
 
+    def __iter__(self):
+        return iter(self._rows)
+
 
 def _make_session(
     *,
@@ -147,7 +150,8 @@ class _StubRagEngine:
         self.queries: list[Any] = []
         self.ensure_initialized = AsyncMock(return_value=None)
 
-    async def query(self, rag_query):
+    async def query(self, rag_query, *, db_session=None):
+        del db_session
         self.queries.append(rag_query)
         return type("RAGResp", (), {"answer": self.answer})()
 
@@ -156,7 +160,8 @@ class _CrashingRagEngine:
     def __init__(self):
         self.ensure_initialized = AsyncMock(return_value=None)
 
-    async def query(self, rag_query):
+    async def query(self, rag_query, *, db_session=None):
+        del rag_query, db_session
         raise RuntimeError("upstream LLM down")
 
 

@@ -117,7 +117,10 @@ def index_document_task(self, document_id: int):
     from sqlalchemy.orm import selectinload
 
     from app.config import settings
-    from app.ingestion.pipeline import IngestionPipeline
+    from app.ingestion.pipeline import (
+        IngestionPipeline,
+        resolve_ingestion_modes,
+    )
     from app.models import Document, IngestionStatus, Tender
     from app.rag.engine import HybridRAGEngine
     from app.services.compliance_observability import sync_requirement_compliance_and_gate
@@ -186,9 +189,15 @@ def index_document_task(self, document_id: int):
                 await db.commit()
 
                 # 3. Process with IngestionPipeline
+                chunking_mode, indexing_mode = await resolve_ingestion_modes(db)
                 engine = HybridRAGEngine()
-                await engine.initialize()
-                pipeline = IngestionPipeline(engine)
+                await engine.initialize(db_session=db)
+                pipeline = IngestionPipeline(
+                    engine,
+                    chunking_mode=chunking_mode,
+                    indexing_mode=indexing_mode,
+                    db_session=db,
+                )
 
                 async def persist_pipeline_stage(event: dict) -> None:
                     _update_document_ingestion_stage(
@@ -419,28 +428,51 @@ def generate_proposal_section_task(self, proposal_id: int, section_id: int, prom
         prompt: Optional custom prompt
     """
     try:
+        from app.models import Proposal
+        from app.privacy_policy import resolve_effective_privacy_policy
         from app.rag.engine import HybridRAGEngine, QueryMode, RAGQuery
 
         async def run():
-            engine = HybridRAGEngine()
-            await engine.initialize()
-
-            try:
-                query_text = prompt or f"Generate content for proposal section {section_id}"
-                rag_query = RAGQuery(
-                    text=query_text,
-                    mode=QueryMode.WRITE_SECTION,
-                    section_title=f"Proposal Section {section_id}",
-                    instructions=query_text,
-                    filters={
-                        "proposal_id": proposal_id,
-                        "section_id": section_id,
-                    },
+            async_session = get_async_session()
+            async with async_session() as db:
+                proposal_result = await db.execute(
+                    select(Proposal).where(Proposal.id == proposal_id)
                 )
+                proposal = proposal_result.scalar_one_or_none()
+                tender_id = getattr(proposal, "tender_id", None)
+                policy = await resolve_effective_privacy_policy(
+                    db,
+                    route_key="tender",
+                    tender_id=tender_id,
+                )
+                engine = HybridRAGEngine()
+                await engine.initialize(db_session=db)
 
-                return await engine.query(rag_query)
-            finally:
-                await engine.shutdown()
+                try:
+                    query_text = prompt or f"Generate content for proposal section {section_id}"
+                    rag_query = RAGQuery(
+                        text=query_text,
+                        mode=QueryMode.WRITE_SECTION,
+                        section_title=f"Proposal Section {section_id}",
+                        instructions=query_text,
+                        filters={
+                            "proposal_id": proposal_id,
+                            "section_id": section_id,
+                        },
+                        route_key=policy.route_key,
+                        tender_id=policy.tender_id,
+                        anonymizer_enabled_override=policy.anonymizer_enabled,
+                        external_target_url=policy.target_base_url,
+                        external_target_model=policy.target_model,
+                        external_target_provider=policy.target_provider,
+                        external_target_api_key=policy.target_api_key,
+                        external_target_id=policy.target_id,
+                        external_target_timeout_ms=policy.target_timeout_ms,
+                    )
+
+                    return await engine.query(rag_query, db_session=db)
+                finally:
+                    await engine.shutdown()
 
         result = asyncio.run(run())
 

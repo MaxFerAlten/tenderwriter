@@ -1080,7 +1080,7 @@ export interface GatewayTarget {
     id: number;
     route_key: string;
     target_kind: string;
-    connection_method?: 'llama_cpp' | 'openrouter';
+    connection_method?: 'llama_cpp' | 'openrouter' | 'copilot_cli';
     provider: string;
     base_url: string;
     model_name?: string | null;
@@ -1100,6 +1100,21 @@ export const gatewayApi = {
     updateTarget: (id: number, data: Partial<Omit<GatewayTarget, 'id'>>) =>
         request<GatewayTarget>(`/gateway/targets/${id}`, { method: 'PUT', body: data }),
     deleteTarget: (id: number) => request(`/gateway/targets/${id}`, { method: 'DELETE' }),
+};
+
+export interface CopilotProviderStatus {
+    state: 'not_installed' | 'not_authenticated' | 'not_connected' | 'not_active' | 'connected' | 'error';
+    cli_installed: boolean | null;
+    authenticated: boolean;
+    auth_mode: 'host' | 'container' | 'session';
+    extension_installed: boolean | null;
+    session_connected: boolean;
+    base_url: string | null;
+    message: string;
+}
+
+export const copilotApi = {
+    getStatus: () => request<CopilotProviderStatus>('/copilot/status'),
 };
 
 export const anonymizerApi = {
@@ -1873,7 +1888,15 @@ export interface KpiScore {
     shadow: KpiSemanticShadowEvaluation | null;
 }
 
-export interface KpiTenderSnapshot {
+export interface KpiServiceResponse {
+    status?: string;
+    degraded?: boolean;
+    degraded_reason?: string | null;
+    error_message?: string | null;
+    upstream_status_code?: number | null;
+}
+
+export interface KpiTenderSnapshot extends KpiServiceResponse {
     status: string;
     external_tender_id: string;
     analytical_phase: string | null;
@@ -1884,7 +1907,7 @@ export interface KpiTenderSnapshot {
     analysis_metadata: KpiAnalysisMetadata;
 }
 
-export interface KpiDiagnostics {
+export interface KpiDiagnostics extends KpiServiceResponse {
     status: string;
     external_tender_id: string;
     generated_at: string | null;
@@ -1930,7 +1953,7 @@ export interface KpiSnapshotHistoryItem {
     replay_source_event_type: string | null;
 }
 
-export interface KpiTransitions {
+export interface KpiTransitions extends KpiServiceResponse {
     status: string;
     external_tender_id: string;
     generated_at: string | null;
@@ -1974,7 +1997,7 @@ export interface RehearsalSummary {
     version: string;
 }
 
-export interface KpiForecast {
+export interface KpiForecast extends KpiServiceResponse {
     status: string;
     external_tender_id: string;
     generated_at: string | null;
@@ -2002,7 +2025,7 @@ export interface KpiAnalysisJob {
     error_message: string | null;
 }
 
-export interface KpiPortfolioOverview {
+export interface KpiPortfolioOverview extends KpiServiceResponse {
     status: string;
     generated_at: string | null;
     portfolio_health: string;
@@ -2021,7 +2044,7 @@ export interface KpiBottleneckItem {
     severity?: string;
 }
 
-export interface KpiPortfolioBottlenecks {
+export interface KpiPortfolioBottlenecks extends KpiServiceResponse {
     status: string;
     generated_at: string | null;
     items: KpiBottleneckItem[];
@@ -2048,7 +2071,7 @@ export interface KpiPortfolioWatchlistItem {
     summary: string;
 }
 
-export interface KpiPortfolioIntelligence {
+export interface KpiPortfolioIntelligence extends KpiServiceResponse {
     status: string;
     generated_at: string | null;
     phase_hotspots: KpiPortfolioPhaseHotspot[];
@@ -2490,6 +2513,8 @@ export const ingestionApi = {
         const query = params.toString();
         return request<IngestionMonitorRecord[]>(`/ingestions${query ? `?${query}` : ''}`);
     },
+    retry: async (documentId: number): Promise<{ document_id: number; task_id: string; status: string; message: string }> =>
+        request(`/ingestions/${documentId}/retry`, { method: 'POST' }),
     getStats: async (): Promise<IngestionStats> => {
         return request<IngestionStats>('/ingestions/stats');
     },

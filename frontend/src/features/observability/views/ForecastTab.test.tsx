@@ -40,18 +40,17 @@ describe('ForecastTab rehearsal_summary', () => {
         const html = renderToStaticMarkup(
             <ForecastTab
                 forecast={makeForecast(summary)}
-                diagnostics={null}
                 analysisJob={null}
                 tender={null}
             />,
         );
-        expect(html).toContain('Rehearsal Summary');
-        expect(html).toContain('Health: Amber');
-        expect(html).toContain('Score: 71.4');
-        expect(html).toContain('Divergence: 0.28');
-        expect(html).toContain('Blocking: 3');
-        expect(html).toContain('High-severity rework: 2');
-        expect(html).toContain('Run #42');
+        expect(html).toContain('Riepilogo prova');
+        expect(html).toContain('Salute: Ambra');
+        expect(html).toContain('Punteggio: 71.4');
+        expect(html).toContain('Divergenza: 0.28');
+        expect(html).toContain('Bloccanti: 3');
+        expect(html).toContain('Rilavorazioni gravi: 2');
+        expect(html).toContain('Esecuzione #42');
     });
 
     it('renders empty state when run_id is null', () => {
@@ -70,27 +69,25 @@ describe('ForecastTab rehearsal_summary', () => {
         const html = renderToStaticMarkup(
             <ForecastTab
                 forecast={makeForecast(summary)}
-                diagnostics={null}
                 analysisJob={null}
                 tender={null}
             />,
         );
-        expect(html).toContain('Rehearsal Summary');
-        expect(html).toContain('No rehearsal has completed yet');
-        expect(html).not.toContain('Health:');
-        expect(html).not.toContain('Run #');
+        expect(html).toContain('Riepilogo prova');
+        expect(html).toContain('Non è ancora stata completata una prova');
+        expect(html).not.toContain('Salute:');
+        expect(html).not.toContain('Esecuzione #');
     });
 
     it('omits rehearsal summary card when forecast has no rehearsal_summary field', () => {
         const html = renderToStaticMarkup(
             <ForecastTab
                 forecast={makeForecast(null)}
-                diagnostics={null}
                 analysisJob={null}
                 tender={null}
             />,
         );
-        expect(html).not.toContain('Rehearsal Summary');
+        expect(html).not.toContain('Riepilogo prova');
     });
 
     it('hides zero-count chips but still shows score and divergence', () => {
@@ -109,15 +106,32 @@ describe('ForecastTab rehearsal_summary', () => {
         const html = renderToStaticMarkup(
             <ForecastTab
                 forecast={makeForecast(summary)}
-                diagnostics={null}
                 analysisJob={null}
                 tender={null}
             />,
         );
-        expect(html).toContain('Health: Green');
-        expect(html).toContain('Score: 88.0');
-        expect(html).toContain('Divergence: 0.05');
-        expect(html).not.toContain('Blocking:');
-        expect(html).not.toContain('High-severity rework:');
+        expect(html).toContain('Salute: Verde');
+        expect(html).toContain('Punteggio: 88.0');
+        expect(html).toContain('Divergenza: 0.05');
+        expect(html).not.toContain('Bloccanti:');
+        expect(html).not.toContain('Rilavorazioni gravi:');
+    });
+
+    it('uses the forecast response metadata for the method and Markov fallback', () => {
+        const forecast = makeForecast(null);
+        forecast.analysis_metadata = {
+            ...forecast.analysis_metadata,
+            forecast_engine_active: 'heuristic_rule_v1',
+            forecast_fallback_reason: 'markov_dataset_insufficient',
+            forecast_signal_type: 'predicted',
+            markov_model_active: false,
+        };
+        const html = renderToStaticMarkup(
+            <ForecastTab forecast={forecast} analysisJob={null} tender={null} />,
+        );
+
+        expect(html).toContain('Euristico · Markov non disponibile');
+        expect(html).toContain('Fallback: Markov non disponibile: dati insufficienti');
+        expect(html).toContain('Confidenza forecast: 73%');
     });
 });

@@ -897,9 +897,18 @@ async def onlyoffice_callback(
                     try:
                         rag_engine = request.app.state.rag_engine
                         await rag_engine.ensure_initialized()
-                        from app.ingestion.pipeline import IngestionPipeline
+                        from app.ingestion.pipeline import (
+                            IngestionPipeline,
+                            resolve_ingestion_modes,
+                        )
 
-                        pipeline = IngestionPipeline(rag_engine)
+                        chunking_mode, indexing_mode = await resolve_ingestion_modes(db)
+                        pipeline = IngestionPipeline(
+                            rag_engine,
+                            chunking_mode=chunking_mode,
+                            indexing_mode=indexing_mode,
+                            db_session=db,
+                        )
 
                         stats = await pipeline.ingest_text(
                             text=extracted_text,
@@ -936,9 +945,18 @@ async def onlyoffice_callback(
                     try:
                         rag_engine = request.app.state.rag_engine
                         await rag_engine.ensure_initialized()
-                        from app.ingestion.pipeline import IngestionPipeline
+                        from app.ingestion.pipeline import (
+                            IngestionPipeline,
+                            resolve_ingestion_modes,
+                        )
 
-                        pipeline = IngestionPipeline(rag_engine)
+                        chunking_mode, indexing_mode = await resolve_ingestion_modes(db)
+                        pipeline = IngestionPipeline(
+                            rag_engine,
+                            chunking_mode=chunking_mode,
+                            indexing_mode=indexing_mode,
+                            db_session=db,
+                        )
 
                         stats = await pipeline.ingest_text(
                             text=extracted_text,

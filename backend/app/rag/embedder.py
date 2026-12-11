@@ -7,14 +7,37 @@ processing and optional caching.
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 import structlog
+from huggingface_hub.errors import HfHubHTTPError
+from requests.exceptions import RequestException
 
 from app.config import settings
 
 logger = structlog.get_logger()
+
+_TRUE_VALUES = {"1", "true", "yes", "on"}
+
+
+def _find_http_status(error: Exception) -> int | None:
+    current: BaseException | None = error
+    visited: set[int] = set()
+    while current is not None and id(current) not in visited:
+        visited.add(id(current))
+        response = getattr(current, "response", None)
+        status_code = getattr(response, "status_code", None)
+        if isinstance(status_code, int):
+            return status_code
+        current = current.__cause__ or current.__context__
+    return None
+
+
+class EmbeddingModelUnavailableError(RuntimeError):
+    """Raised when the configured embedding model cannot be loaded."""
 
 
 class Embedder:
@@ -35,21 +58,64 @@ class Embedder:
         self.batch_size = batch_size or settings.embedding_batch_size
         self._model = None
 
+    @staticmethod
+    def _cache_directory() -> Path:
+        configured_cache = os.getenv("HF_HUB_CACHE")
+        if configured_cache:
+            return Path(configured_cache)
+        hf_home = Path(os.getenv("HF_HOME") or Path.home() / ".cache" / "huggingface")
+        return hf_home / "hub"
+
+    @staticmethod
+    def _offline_mode_enabled() -> bool:
+        return any(
+            os.getenv(name, "").strip().lower() in _TRUE_VALUES
+            for name in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")
+        )
+
     @property
     def model(self):
         """Lazy-load the embedding model."""
         if self._model is None:
             from sentence_transformers import SentenceTransformer
 
+            cache_directory = self._cache_directory()
+            offline_mode = self._offline_mode_enabled()
             logger.info(
                 "Loading embedding model",
                 model=self.model_name,
                 device=self.device,
+                cache_directory=str(cache_directory),
+                offline=offline_mode,
             )
-            self._model = SentenceTransformer(
-                self.model_name,
-                device=self.device,
-            )
+            try:
+                self._model = SentenceTransformer(
+                    self.model_name,
+                    device=self.device,
+                )
+            except (HfHubHTTPError, OSError, RequestException) as exc:
+                remote_status = _find_http_status(exc)
+                if offline_mode:
+                    detail = "La modalità offline è attiva."
+                elif remote_status:
+                    detail = f"Hugging Face ha risposto con HTTP {remote_status}."
+                else:
+                    detail = "La richiesta a Hugging Face non è riuscita."
+                message = (
+                    f"Impossibile caricare il modello embedding '{self.model_name}'. {detail} "
+                    f"Cache attesa: '{cache_directory}'. Verifica la CA TLS e le policy di "
+                    "rete verso huggingface.co oppure popola la cache con lo stesso modello; "
+                    "imposta HF_HUB_OFFLINE=1 solo dopo aver verificato la cache."
+                )
+                logger.error(
+                    "Embedding model unavailable",
+                    model=self.model_name,
+                    cache_directory=str(cache_directory),
+                    offline=offline_mode,
+                    error_type=type(exc).__name__,
+                    remote_status=remote_status,
+                )
+                raise EmbeddingModelUnavailableError(message) from exc
             logger.info(
                 "Embedding model loaded",
                 dimension=self._model.get_sentence_embedding_dimension(),

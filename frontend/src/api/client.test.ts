@@ -8,6 +8,7 @@ vi.mock('../auth/keycloak', () => keycloakMock);
 
 import {
     authApi,
+    ingestionApi,
     intelligenceApi,
     kpiAdminApi,
     observabilityApi,
@@ -1678,6 +1679,56 @@ describe('observabilityApi', () => {
                     notes: 'Start review from workspace',
                 }),
             })
+        );
+    });
+});
+
+describe('ingestionApi.retry', () => {
+    beforeEach(() => {
+        storage.clear();
+        fetchMock.mockReset();
+        vi.stubGlobal('fetch', fetchMock);
+        vi.stubGlobal('localStorage', localStorageMock);
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+    });
+
+    it('posts the document id to the authenticated failed-ingestion retry endpoint', async () => {
+        localStorageMock.setItem('token', 'user-session-token');
+        fetchMock.mockResolvedValue(
+            new Response(
+                JSON.stringify({
+                    document_id: 37,
+                    task_id: 'task-123',
+                    status: 'queued',
+                    message: 'Ingestion retry queued.',
+                }),
+                {
+                    status: 202,
+                    headers: { 'Content-Type': 'application/json' },
+                },
+            ),
+        );
+
+        const response = await ingestionApi.retry(37);
+
+        expect(response).toEqual({
+            document_id: 37,
+            task_id: 'task-123',
+            status: 'queued',
+            message: 'Ingestion retry queued.',
+        });
+        expect(fetchMock).toHaveBeenCalledWith(
+            '/api/ingestions/37/retry',
+            expect.objectContaining({
+                method: 'POST',
+                headers: expect.objectContaining({
+                    Authorization: 'Bearer user-session-token',
+                }),
+            }),
         );
     });
 });

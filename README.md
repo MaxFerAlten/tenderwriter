@@ -265,15 +265,20 @@ docker logs -f tw-backend
 ### Delete Users 
 ```bash
 docker exec tw-backend sh -c "export PYTHONPATH=/app && python3 app/delete_user.py"
-docker compose build backend
+build_services.bat backend
 ```
 
 ### Frontend Build
 Since the frontend is served by Nginx, after structural changes you need to rebuild the image:
 ```bash
-docker compose build frontend
+build_services.bat frontend
 docker compose up -d frontend
 ```
+
+`build_services.bat` also accepts multiple service names (for example
+`build_services.bat backend frontend`). It forwards a trusted local CA from
+`BUILD_CA_CERT_FILE` or `NODE_EXTRA_CA_CERTS` to BuildKit without disabling TLS
+verification. `build_and_start.bat` uses the same CA detection.
 
 ### Backend Debug
 The backend is now running with:

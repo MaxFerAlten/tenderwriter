@@ -1,9 +1,12 @@
+import { Fragment } from 'react';
 import { Gauge } from 'lucide-react';
-import type { KpiTenderSnapshot, KpiAnalysisJob, Tender } from '../../../api/client';
+import type { KpiScore, KpiTenderSnapshot, KpiAnalysisJob, Tender } from '../../../api/client';
 import {
     formatConfidenceValue,
     formatScoreValue,
     healthColor,
+    scoreEvidenceItems,
+    scoreRecommendations,
     selectOperationalKpis,
     selectQualitativeKpis,
 } from '../shared';
@@ -15,6 +18,48 @@ interface KpiDetailTabProps {
     selectedHealth: string;
 }
 
+function KpiAuditDetails({ score }: { score: KpiScore }) {
+    const evidences = scoreEvidenceItems(score);
+    const recommendations = scoreRecommendations(score);
+
+    return (
+        <details className="observability-inline-disclosure">
+            <summary>Provenienza, evidenze e formula</summary>
+            <dl className="observability-job-details">
+                <div><dt>Origine</dt><dd>{score.source_type || score.provenance || 'Non disponibile'}</dd></div>
+                <div><dt>Confidenza</dt><dd>{formatConfidenceValue(score.confidence)}</dd></div>
+                <div><dt>Formula</dt><dd>{score.formula_version || 'Non specificata'}</dd></div>
+                <div><dt>Modello</dt><dd>{score.model_version || 'Non specificato'}</dd></div>
+                <div><dt>Prompt</dt><dd>{score.prompt_version || 'Non specificato'}</dd></div>
+            </dl>
+            {evidences.length > 0 && (
+                <>
+                    <h4>Evidenze</h4>
+                    <ul>{evidences.map((evidence, index) => <li key={`${score.kpi_code}-evidence-${index}`}>{evidence}</li>)}</ul>
+                </>
+            )}
+            {score.criticalities.length > 0 && (
+                <>
+                    <h4>Criticità</h4>
+                    <ul>{score.criticalities.map((item, index) => <li key={`${score.kpi_code}-criticality-${index}`}>{item}</li>)}</ul>
+                </>
+            )}
+            {recommendations.length > 0 && (
+                <>
+                    <h4>Raccomandazioni</h4>
+                    <ul>{recommendations.map((item, index) => <li key={`${score.kpi_code}-recommendation-${index}`}>{item}</li>)}</ul>
+                </>
+            )}
+            {(score.semantic || score.shadow) && (
+                <details className="observability-inline-disclosure">
+                    <summary>Dettagli valutazione semantic e shadow</summary>
+                    <pre>{JSON.stringify({ semantic: score.semantic, shadow: score.shadow }, null, 2)}</pre>
+                </details>
+            )}
+        </details>
+    );
+}
+
 export default function KpiDetailTab({ snapshot, analysisJob: _analysisJob, tender: _tender, selectedHealth: _selectedHealth }: KpiDetailTabProps) {
     const qualitativeKpis = selectQualitativeKpis(snapshot);
     const operationalKpis = selectOperationalKpis(snapshot);
@@ -23,9 +68,9 @@ export default function KpiDetailTab({ snapshot, analysisJob: _analysisJob, tend
         <div>
             <div style={{ marginBottom: '1.5rem' }}>
                 <h3 style={{ margin: '0 0 1rem 0', fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <Gauge size={16} color="#38bdf8" /> Qualitative KPIs
+                    <Gauge size={16} color="#38bdf8" /> KPI qualitativi
                 </h3>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 17.5rem), 1fr))', gap: '1rem' }}>
                     {qualitativeKpis.map((kpi) => {
                         const kpiPalette = healthColor(kpi.health || 'unknown');
                         return (
@@ -94,8 +139,9 @@ export default function KpiDetailTab({ snapshot, analysisJob: _analysisJob, tend
                                     </p>
                                 )}
                                 <p style={{ margin: '0.6rem 0 0 0', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                                    Confidence: {formatConfidenceValue(kpi.confidence)} | Formula: {kpi.formula_version || 'n/a'}
+                                    Confidenza: {formatConfidenceValue(kpi.confidence)} · Formula: {kpi.formula_version || 'non specificata'}
                                 </p>
+                                <KpiAuditDetails score={kpi} />
                             </div>
                         );
                     })}
@@ -104,38 +150,47 @@ export default function KpiDetailTab({ snapshot, analysisJob: _analysisJob, tend
 
             <div>
                 <h3 style={{ margin: '0 0 1rem 0', fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <Gauge size={16} color="#38bdf8" /> Operational Scorecards
+                    <Gauge size={16} color="#38bdf8" /> KPI operativi
                 </h3>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem' }}>
                     {operationalKpis.map((kpi) => {
                         const kpiPalette = healthColor(kpi.health || 'unknown');
                         return (
-                            <div
-                                key={kpi.kpi_code}
-                                style={{
-                                    padding: '0.85rem',
-                                    borderRadius: '12px',
-                                    border: `1px solid ${kpiPalette}22`,
-                                    background: 'rgba(15, 23, 42, 0.3)',
-                                }}
-                            >
-                                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', alignItems: 'center' }}>
-                                    <span style={{ fontWeight: 600 }}>{kpi.kpi_code}</span>
-                                    <span style={{ fontSize: '0.78rem', color: kpiPalette, textTransform: 'capitalize' }}>
-                                        {kpi.health}
-                                    </span>
+                            <Fragment key={kpi.kpi_code}>
+                                <div
+                                    style={{
+                                        padding: '0.85rem',
+                                        borderRadius: '12px',
+                                        border: `1px solid ${kpiPalette}22`,
+                                        background: 'rgba(15, 23, 42, 0.3)',
+                                    }}
+                                >
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', alignItems: 'center' }}>
+                                        <span style={{ fontWeight: 600 }}>{kpi.kpi_code}</span>
+                                        <span style={{ fontSize: '0.78rem', color: kpiPalette, textTransform: 'capitalize' }}>
+                                            {kpi.health}
+                                        </span>
+                                    </div>
+                                    <div style={{ fontSize: '1.4rem', fontWeight: 700, marginTop: '0.45rem' }}>
+                                        {formatScoreValue(kpi.value)}
+                                    </div>
+                                    <div style={{ marginTop: '0.35rem', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                                        {kpi.recommendation || kpi.label || 'Raccomandazione non disponibile.'}
+                                    </div>
                                 </div>
-                                <div style={{ fontSize: '1.4rem', fontWeight: 700, marginTop: '0.45rem' }}>
-                                    {formatScoreValue(kpi.value)}
-                                </div>
-                                <div style={{ marginTop: '0.35rem', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                                    {kpi.recommendation || kpi.label || 'No recommendation available.'}
-                                </div>
-                            </div>
+                                <KpiAuditDetails score={kpi} />
+                            </Fragment>
                         );
                     })}
                 </div>
             </div>
+
+            {snapshot && (
+                <details className="observability-inline-disclosure observability-payload-disclosure">
+                    <summary>Snapshot completo (audit tecnico)</summary>
+                    <pre>{JSON.stringify(snapshot, null, 2)}</pre>
+                </details>
+            )}
         </div>
     );
 }

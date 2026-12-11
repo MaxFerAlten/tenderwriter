@@ -934,3 +934,108 @@ async def test_dynamic_target_cache_coalesces_concurrent_backend_fetches(monkeyp
 
     assert backend_fetches == 1
     assert all(response["dynamic_candidates"] == 1 for response in responses)
+
+
+@pytest.mark.asyncio
+async def test_copilot_target_uses_host_bridge_secret_without_db_api_key(monkeypatch):
+    import gateway.app as gateway_app
+
+    secret = "local-bridge-secret-" + ("a" * 48)
+    monkeypatch.setenv("GATEWAY_COPILOT_CLI_SECRET", secret)
+    gateway_app = importlib.reload(gateway_app)
+    settings = gateway_app.Settings()
+    seen_headers = {}
+
+    def handler(request: httpx.Request) -> Response:
+        seen_headers["authorization"] = request.headers.get("authorization")
+        return Response(200, json={"ok": True})
+
+    class PatchedAsyncClient(httpx.AsyncClient):
+        def __init__(self, *args, **kwargs):
+            kwargs["transport"] = httpx.MockTransport(handler)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(gateway_app.httpx, "AsyncClient", PatchedAsyncClient)
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/v1/chat/completions",
+            "headers": [],
+            "query_string": b"",
+        },
+        receive=lambda: asyncio.sleep(0, result={
+            "type": "http.request",
+            "body": b'{"messages":[{"role":"user","content":"test"}]}',
+            "more_body": False,
+        }),
+    )
+
+    response = await gateway_app._proxy_request(
+        path="/v1/chat/completions",
+        request=request,
+        timeout=settings.gateway_timeout,
+        candidates=[
+            {
+                "base": "http://host.docker.internal:8091",
+                "provider": "copilot",
+                "api_key": None,
+                "bridge_secret": secret,
+                "via_anonymizer": False,
+                "anonymizer_url": None,
+                "timeout_sec": 5,
+                "max_attempts": 1,
+            }
+        ],
+    )
+
+    assert response.status_code == 200
+    assert seen_headers["authorization"] == f"Bearer {secret}"
+
+
+@pytest.mark.asyncio
+async def test_copilot_target_uses_bridge_secret_without_target_api_key(monkeypatch):
+    import gateway.app as gateway_app
+
+    monkeypatch.setenv("GATEWAY_COPILOT_CLI_SECRET", "bridge-secret-for-test-only-00000000000000000000000000000000")
+    gateway_app = importlib.reload(gateway_app)
+    settings = gateway_app.Settings()
+    seen = {}
+
+    def handler(request: httpx.Request) -> Response:
+        seen["authorization"] = request.headers.get("authorization")
+        return Response(200, json={"ok": True})
+
+    class PatchedAsyncClient(httpx.AsyncClient):
+        def __init__(self, *args, **kwargs):
+            kwargs["transport"] = httpx.MockTransport(handler)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(gateway_app.httpx, "AsyncClient", PatchedAsyncClient)
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "headers": [],
+        "query_string": b"",
+    }
+
+    async def receive():
+        return {"type": "http.request", "body": b'{"messages":[{"role":"user","content":"test"}]}', "more_body": False}
+
+    response = await gateway_app._proxy_request(
+        path="/v1/chat/completions",
+        request=Request(scope, receive),
+        timeout=settings.gateway_timeout,
+        candidates=[{
+            "base": "http://host.docker.internal:8091",
+            "provider": "copilot",
+            "api_key": None,
+            "via_anonymizer": False,
+            "timeout_sec": 5,
+            "max_attempts": 1,
+        }],
+    )
+
+    assert response.status_code == 200
+    assert seen["authorization"] == "Bearer bridge-secret-for-test-only-00000000000000000000000000000000"

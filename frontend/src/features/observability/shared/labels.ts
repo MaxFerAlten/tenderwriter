@@ -1,31 +1,31 @@
 export const PHASE_LABELS: Record<string, string> = {
-    S0: 'Intake Opportunity',
+    S0: 'Nuova opportunità',
     S1: 'Go / No-Go',
-    S2: 'Bid Planning',
-    S3: 'Request Contributions',
-    S4: 'Coordination & Collection',
-    S5: 'Quality / Technical Review',
-    S6: 'Rework / Clarifications',
-    S7: 'Integrated Draft',
-    S8: 'Compliance Gate',
-    S9: 'Submission',
-    S10: 'Post-Submission Clarifications',
-    S11: 'Win',
-    S12: 'Loss',
-    S13: 'Excluded / Withdrawn / No-Bid',
+    S2: 'Pianificazione offerta',
+    S3: 'Richiesta contributi',
+    S4: 'Raccolta e coordinamento',
+    S5: 'Verifica qualitativa e tecnica',
+    S6: 'Rilavorazione e chiarimenti',
+    S7: 'Bozza integrata',
+    S8: 'Verifica di conformità',
+    S9: 'Invio',
+    S10: 'Chiarimenti post-invio',
+    S11: 'Aggiudicata',
+    S12: 'Persa',
+    S13: 'Esclusa / ritirata / no-bid',
 };
 
 export function phaseLabel(phase: string | null): string {
-    if (!phase) return 'Phase unavailable';
+    if (!phase) return 'Fase non disponibile';
     return PHASE_LABELS[phase] || phase;
 }
 
 export function semanticStatusLabel(status: string | null | undefined): string {
     switch (status) {
         case 'official':
-            return 'semantic official';
+            return 'semantic ufficiale';
         case 'fallback':
-            return 'semantic fallback';
+            return 'semantic di fallback';
         case 'shadow':
             return 'semantic shadow';
         default:
@@ -35,32 +35,80 @@ export function semanticStatusLabel(status: string | null | undefined): string {
 
 export function analysisJobLabel(jobStatus: string | null | undefined): string {
     switch (jobStatus) {
+        case 'not_requested':
+            return 'Nessun job disponibile';
         case 'queued':
-            return 'Queued';
+            return 'In coda';
         case 'running':
-            return 'Running';
+            return 'In esecuzione';
         case 'succeeded':
-            return 'Completed';
+            return 'Completato';
         case 'failed':
-            return 'Failed';
+            return 'Fallito';
         case 'degraded':
-            return 'Service degraded';
+            return 'Servizio degradato';
         default:
-            return 'Idle';
+            return jobStatus ? 'Stato sconosciuto' : 'Nessun job disponibile';
     }
 }
 
 export function forecastSignalLabel(signalType: string | null | undefined): string {
     switch (signalType) {
         case 'predicted':
-            return 'predicted forecast';
+            return 'Previsione stimata';
         case 'calibrated':
-            return 'calibrated forecast';
+            return 'Previsione calibrata';
         case 'locked':
-            return 'locked outcome';
+            return 'Esito acquisito';
         case 'not_ready':
-            return 'forecast pending';
+            return 'Previsione in attesa';
         default:
-            return signalType || 'forecast signal';
+            return signalType || 'Segnale non disponibile';
+    }
+}
+
+export function forecastMethodLabel(metadata: {
+    forecast_engine_active?: string | null;
+    forecast_fallback_reason?: string | null;
+    markov_model_active?: boolean;
+} | null | undefined): string {
+    const engine = metadata?.forecast_engine_active;
+    if (!engine) {
+        return 'Metodo non disponibile';
+    }
+
+    const isHeuristic = engine.toLowerCase().includes('heuristic');
+    const markovUnavailable = metadata.markov_model_active === false
+        || metadata.forecast_fallback_reason === 'markov_dataset_insufficient';
+
+    if (isHeuristic && markovUnavailable) {
+        return 'Euristico · Markov non disponibile';
+    }
+    return isHeuristic ? 'Euristico' : engine;
+}
+
+export function forecastFallbackLabel(reason: string | null | undefined): string | null {
+    if (!reason) {
+        return null;
+    }
+    if (reason === 'markov_dataset_insufficient') {
+        return 'Markov non disponibile: dati insufficienti';
+    }
+    return reason.replace(/_/g, ' ');
+}
+
+export function forecastScenarioLabel(name: string | null | undefined): string | null {
+    switch (name) {
+        case 'pause_or_stop':
+            return 'Pausa o stop';
+        case 'extended_rework':
+            return 'Rilavorazione';
+        case 'submit_on_time':
+            return 'Invio nei tempi';
+        case null:
+        case undefined:
+            return null;
+        default:
+            return name.replace(/_/g, ' ');
     }
 }

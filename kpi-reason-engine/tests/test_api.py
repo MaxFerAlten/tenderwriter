@@ -7,6 +7,9 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import Mock, patch
+
+from sqlalchemy.exc import OperationalError
 
 from fastapi.testclient import TestClient
 
@@ -134,7 +137,7 @@ class KpiReasonEngineApiTests(unittest.TestCase):
         self.assertEqual(response.json()["status"], "accepted")
         self.assertEqual(snapshot_response.status_code, 200)
         snapshot = snapshot_response.json()
-        self.assertEqual(snapshot["status"], "not_ready")
+        self.assertEqual(snapshot["status"], "ok")
         self.assertEqual(snapshot["external_tender_id"], "TEN-001")
         self.assertEqual(snapshot["health"], "unknown")
         self.assertEqual(snapshot["analytical_phase"], "S0")
@@ -143,6 +146,36 @@ class KpiReasonEngineApiTests(unittest.TestCase):
         self.assertEqual(stored["title"], "Large Framework Tender")
         self.assertEqual(stored["customer_name"], "ACME")
         self.assertEqual(stored["section_contexts"][0]["external_section_id"], "SEC-1")
+
+    def test_database_startup_retries_transient_operational_errors(self) -> None:
+        app_main = importlib.import_module("app.main")
+        failed_store = Mock()
+        ready_store = Mock()
+        startup_error = OperationalError("SELECT 1", {}, RuntimeError("database system is starting up"))
+
+        with (
+            patch.object(app_main, "SqliteStore", side_effect=[failed_store, ready_store]),
+            patch.object(app_main, "run_migrations", side_effect=[startup_error, None]) as run_migrations,
+            patch.object(app_main, "sleep") as sleep,
+        ):
+            store = app_main._initialize_store_with_retry()
+
+        self.assertIs(store, ready_store)
+        self.assertEqual(run_migrations.call_count, 2)
+        failed_store.close.assert_called_once()
+        ready_store.open.assert_called_once()
+        sleep.assert_called_once_with(app_main.DATABASE_STARTUP_RETRY_DELAY_SECONDS)
+
+    def test_empty_portfolio_read_models_are_successfully_available(self) -> None:
+        for endpoint in (
+            "/v1/admin/portfolio/overview",
+            "/v1/admin/portfolio/bottlenecks",
+            "/v1/admin/portfolio/intelligence",
+        ):
+            with self.subTest(endpoint=endpoint):
+                response = self.client.get(endpoint, headers=self._auth_headers())
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json()["status"], "ok")
 
     def test_event_ingestion_is_idempotent_for_duplicate_payloads(self) -> None:
         self.client.post(
@@ -309,6 +342,16 @@ class KpiReasonEngineApiTests(unittest.TestCase):
         snapshot_record = self.client.app.state.store.get_latest_snapshot_record("TEN-ASYNC")
         self.assertIsNotNone(snapshot_record)
         self.assertEqual(latest_job["latest_snapshot_generated_at"].replace("Z", "+00:00"), snapshot_record["generated_at"])
+        snapshot_response = self.client.get(
+            "/v1/tenders/TEN-ASYNC/snapshot",
+            headers=self._auth_headers(),
+        )
+        diagnostics_response = self.client.get(
+            "/v1/tenders/TEN-ASYNC/diagnostics",
+            headers=self._auth_headers(),
+        )
+        self.assertEqual(snapshot_response.json()["status"], "ok")
+        self.assertEqual(diagnostics_response.json()["status"], "ok")
 
     def test_partial_snapshot_scores_a1_and_a4_after_requirements_and_section_updates(self) -> None:
         self.client.post(
@@ -560,19 +603,19 @@ class KpiReasonEngineApiTests(unittest.TestCase):
         )
 
         self.assertEqual(overview_response.status_code, 200)
-        self.assertEqual(overview_response.json()["status"], "not_ready")
+        self.assertEqual(overview_response.json()["status"], "ok")
         self.assertEqual(overview_response.json()["total_tenders"], 2)
         self.assertEqual(overview_response.json()["tenders_by_health"], {"unknown": 2})
         self.assertEqual(overview_response.json()["analytical_phases"], {"S0": 2})
         self.assertEqual(overview_response.json()["critical_tenders"], [])
 
         self.assertEqual(bottlenecks_response.status_code, 200)
-        self.assertEqual(bottlenecks_response.json()["status"], "not_ready")
+        self.assertEqual(bottlenecks_response.json()["status"], "ok")
         self.assertEqual(len(bottlenecks_response.json()["items"]), 2)
         self.assertEqual(bottlenecks_response.json()["items"][0]["bottleneck_type"], "analysis_pending")
 
         self.assertEqual(intelligence_response.status_code, 200)
-        self.assertEqual(intelligence_response.json()["status"], "not_ready")
+        self.assertEqual(intelligence_response.json()["status"], "ok")
         self.assertEqual(intelligence_response.json()["phase_hotspots"][0]["phase"], "S0")
         self.assertEqual(intelligence_response.json()["phase_hotspots"][0]["count"], 2)
         self.assertEqual(intelligence_response.json()["outcome_trends"], {"S11": 0, "S12": 0, "S13": 0})

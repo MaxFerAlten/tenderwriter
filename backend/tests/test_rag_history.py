@@ -192,7 +192,8 @@ class RagHistoryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(forwarded.fusion_weights, {"dense": 0.55, "sparse": 0.2, "graph": 0.45})
 
     async def test_stream_query_persists_history_when_generation_succeeds(self) -> None:
-        async def _fake_query_stream(_rag_query):
+        async def _fake_query_stream(_rag_query, *, db_session=None):
+            del db_session
             yield "Prima parte"
             yield " finale"
 
@@ -227,7 +228,8 @@ class RagHistoryTests(unittest.IsolatedAsyncioTestCase):
     async def test_stream_query_emits_structured_error_and_skips_history_on_generation_failure(
         self,
     ) -> None:
-        async def _failing_query_stream(_rag_query):
+        async def _failing_query_stream(_rag_query, *, db_session=None):
+            del db_session
             raise RuntimeError("NoValidHarFileError: No .har file found")
             yield  # pragma: no cover
 

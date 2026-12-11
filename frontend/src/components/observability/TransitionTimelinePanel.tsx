@@ -46,7 +46,7 @@ export default function TransitionTimelinePanel({ transitions }: TransitionTimel
     }
 
     return (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 17.5rem), 1fr))', gap: '1rem' }}>
             <div className="card">
                 <h3 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     <Activity size={18} color="#38bdf8" /> Phase drivers

@@ -38,10 +38,12 @@ class DenseRetriever:
     document chunk embeddings.
     """
 
-    def __init__(self, embedder: Embedder):
+    def __init__(self, embedder: Embedder | None = None):
         self.embedder = embedder
         self.client: QdrantClient | None = None
         self.collection_prefix = settings.qdrant_collection_prefix
+        self._initialized_collections: set[str] = set()
+        self.excluded_document_keys: set[str] = set()
 
     async def initialize(self):
         """Connect to Qdrant and ensure collections exist."""
@@ -53,9 +55,22 @@ class DenseRetriever:
         )
         logger.info("Connected to Qdrant", host=settings.qdrant_host, port=settings.qdrant_port)
 
-        # Create default collections if they don't exist
-        for collection_name in ["documents", "content_blocks"]:
-            await asyncio.to_thread(self._ensure_collection, collection_name)
+        if self.embedder is not None:
+            for collection_name in ["documents", "content_blocks"]:
+                await asyncio.to_thread(self._ensure_collection, collection_name)
+
+    def set_embedder(self, embedder: Embedder) -> None:
+        """Attach the dense model when a dense path is actually requested."""
+        self.embedder = embedder
+
+    def set_lexical_document_keys(self, document_keys: set[str]) -> None:
+        """Exclude lexical-only document versions from dense retrieval."""
+        self.excluded_document_keys = set(document_keys)
+
+    def collection_exists(self, collection: str = "documents") -> bool:
+        if self.client is None:
+            return False
+        return self.client.collection_exists(f"{self.collection_prefix}{collection}")
 
     def _ensure_collection(self, name: str):
         """Create a Qdrant collection if it doesn't exist, or validate dimension if it does.
@@ -66,7 +81,14 @@ class DenseRetriever:
         - On-disk payload: metadata stored on disk, not in RAM
         These settings allow scaling to 500+ tenders without RAM pressure.
         """
+        if self.client is None:
+            raise RuntimeError("Dense retriever is not initialized")
+        if self.embedder is None:
+            raise RuntimeError("Dense embeddings are required for this retrieval operation")
+
         full_name = f"{self.collection_prefix}{name}"
+        if full_name in self._initialized_collections:
+            return
         collections = self.client.get_collections().collections
         existing = {c.name: c for c in collections}
 
@@ -91,6 +113,7 @@ class DenseRetriever:
                 on_disk_payload=True,  # payload on disk
             )
             logger.info("Created Qdrant collection (optimized)", collection=full_name)
+            self._initialized_collections.add(full_name)
         else:
             # Validate that existing collection dimension matches current embedding model
             info = self.client.get_collection(full_name)
@@ -109,6 +132,7 @@ class DenseRetriever:
                     f"but embedding model expects {expected_size}. "
                     f"Delete the collection or change the embedding model."
                 )
+            self._initialized_collections.add(full_name)
 
     def index_chunks(
         self,
@@ -121,7 +145,14 @@ class DenseRetriever:
 
         Returns a list of point IDs for each indexed chunk.
         """
+        if not texts:
+            return []
+        if self.client is None:
+            raise RuntimeError("Dense retriever is not initialized")
+        self._ensure_collection(collection)
         full_name = f"{self.collection_prefix}{collection}"
+        if self.embedder is None:
+            raise RuntimeError("Dense embeddings are required for indexing")
         embeddings = self.embedder.embed_batch(texts)
         point_ids = [str(uuid.uuid4()) for _ in texts]
 
@@ -209,6 +240,7 @@ class DenseRetriever:
         top_k: int | None = None,
         collection: str = "documents",
         filters: dict | None = None,
+        exclude_document_keys: set[str] | None = None,
     ) -> list[DenseSearchResult]:
         """
         Search for similar chunks using dense vector similarity.
@@ -223,14 +255,20 @@ class DenseRetriever:
             List of DenseSearchResult ordered by similarity score (descending).
         """
         top_k = top_k or settings.rag_top_k_dense
+        if self.client is None:
+            raise RuntimeError("Dense retriever is not initialized")
+        if self.embedder is None:
+            raise RuntimeError("Dense embeddings are required for search")
+        self._ensure_collection(collection)
         full_name = f"{self.collection_prefix}{collection}"
+        if exclude_document_keys is None:
+            exclude_document_keys = self.excluded_document_keys
 
         query_embedding = self.embedder.embed_query(query)
 
         # Build Qdrant filter conditions
-        qdrant_filter = None
+        conditions = []
         if filters:
-            conditions = []
             for key, value in filters.items():
                 if isinstance(value, list):
                     conditions.append(
@@ -246,7 +284,48 @@ class DenseRetriever:
                             match=models.MatchValue(value=value),
                         )
                     )
-            qdrant_filter = models.Filter(must=conditions)
+        excluded_conditions = [
+            models.FieldCondition(
+                key="retrieval_mode",
+                match=models.MatchValue(value="lexical_only"),
+            )
+        ]
+        if exclude_document_keys:
+            excluded_conditions.append(
+                models.FieldCondition(
+                    key="document_key",
+                    match=models.MatchAny(any=sorted(exclude_document_keys)),
+                )
+            )
+            legacy_document_filters = []
+            for document_key in sorted(exclude_document_keys):
+                doc_type, separator, raw_document_id = document_key.rpartition(":")
+                if not separator or not raw_document_id:
+                    continue
+                document_id: int | str = (
+                    int(raw_document_id) if raw_document_id.isdecimal() else raw_document_id
+                )
+                legacy_document_filters.append(
+                    models.Filter(
+                        must=[
+                            models.FieldCondition(
+                                key="doc_type",
+                                match=models.MatchValue(value=doc_type),
+                            ),
+                            models.FieldCondition(
+                                key="document_id",
+                                match=models.MatchValue(value=document_id),
+                            ),
+                        ]
+                    )
+                )
+            if legacy_document_filters:
+                excluded_conditions.append(models.Filter(should=legacy_document_filters))
+
+        qdrant_filter = models.Filter(
+            must=conditions or None,
+            must_not=excluded_conditions,
+        )
 
         response = self.client.query_points(
             collection_name=full_name,
@@ -268,19 +347,35 @@ class DenseRetriever:
         logger.debug("Dense search complete", query_len=len(query), results=len(search_results))
         return search_results
 
-    def delete_by_document(self, document_id: int, collection: str = "documents"):
+    def delete_by_document(
+        self,
+        document_id: int,
+        collection: str = "documents",
+        *,
+        doc_type: str | None = None,
+    ):
         """Delete all vectors associated with a specific document."""
+        if self.client is None or not self.collection_exists(collection):
+            return
         full_name = f"{self.collection_prefix}{collection}"
+        conditions = [
+            models.FieldCondition(
+                key="document_id",
+                match=models.MatchValue(value=document_id),
+            )
+        ]
+        if doc_type:
+            conditions.append(
+                models.FieldCondition(
+                    key="doc_type",
+                    match=models.MatchValue(value=doc_type),
+                )
+            )
         self.client.delete(
             collection_name=full_name,
             points_selector=models.FilterSelector(
                 filter=models.Filter(
-                    must=[
-                        models.FieldCondition(
-                            key="document_id",
-                            match=models.MatchValue(value=document_id),
-                        )
-                    ]
+                    must=conditions,
                 )
             ),
         )

@@ -420,7 +420,7 @@ async def rag_query(
             full_response = ""
             stream_error: Exception | None = None
             try:
-                async for token in engine.query_stream(rag_query):
+                async for token in engine.query_stream(rag_query, db_session=db):
                     full_response += token
                     yield _encode_sse_data(token)
             except Exception as exc:  # pragma: no cover - covered via streamed response tests
@@ -481,7 +481,7 @@ async def rag_query(
             media_type="text/event-stream",
         )
 
-    result = await engine.query(rag_query)
+    result = await engine.query(rag_query, db_session=db)
 
     # Save to history
     if _should_save_search_history(data):
@@ -610,7 +610,7 @@ async def generate_section(
         active_profile_ids=active_profile_ids,
     )
 
-    result = await engine.query(rag_query)
+    result = await engine.query(rag_query, db_session=db)
     await _audit_rag_result(
         db=db,
         action="rag_generate_section",
@@ -682,7 +682,7 @@ async def compliance_check(
         active_profile_ids=active_profile_ids,
     )
 
-    result = await engine.query(rag_query)
+    result = await engine.query(rag_query, db_session=db)
     await _audit_rag_result(
         db=db,
         action="rag_compliance_check",
@@ -753,7 +753,7 @@ async def analyze_requirements(
         active_profile_ids=active_profile_ids,
     )
 
-    result = await engine.query(rag_query)
+    result = await engine.query(rag_query, db_session=db)
     await _audit_rag_result(
         db=db,
         action="rag_analyze_requirements",

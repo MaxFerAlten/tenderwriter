@@ -46,6 +46,7 @@ from app.models import (
     SectionStatus,
     Tender,
 )
+from app.privacy_policy import EffectivePrivacyPolicy, resolve_effective_privacy_policy
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +86,11 @@ class ProposalWriterAgent:
             tender_id=request.tender_id,
             proposal_id=request.proposal_id,
             section_id=request.section_id,
+        )
+        policy = await resolve_effective_privacy_policy(
+            db,
+            route_key="tender",
+            tender_id=tender.id,
         )
 
         warnings: list[str] = []
@@ -136,6 +142,8 @@ class ProposalWriterAgent:
             prompt=prompt,
             request=request,
             warnings=warnings,
+            policy=policy,
+            db_session=db,
         )
 
         applied = False
@@ -379,6 +387,8 @@ class ProposalWriterAgent:
         prompt: str,
         request: ProposalWriterRequest,
         warnings: list[str],
+        policy: EffectivePrivacyPolicy,
+        db_session: AsyncSession,
     ) -> str:
         engine = self._rag_engine
         if engine is None:
@@ -394,6 +404,14 @@ class ProposalWriterAgent:
             instructions=request.instruction or "",
             section_content=_extract_section_text(section.content),
             tender_id=tender_id,
+            route_key=policy.route_key,
+            anonymizer_enabled_override=policy.anonymizer_enabled,
+            external_target_url=policy.target_base_url,
+            external_target_model=policy.target_model,
+            external_target_provider=policy.target_provider,
+            external_target_api_key=policy.target_api_key,
+            external_target_id=policy.target_id,
+            external_target_timeout_ms=policy.target_timeout_ms,
             filters={
                 "tender_id": tender_id,
                 "proposal_id": request.proposal_id,
@@ -401,8 +419,8 @@ class ProposalWriterAgent:
             },
         )
         try:
-            await engine.ensure_initialized()
-            response = await engine.query(rag_query)
+            await engine.ensure_initialized(db_session=db_session)
+            response = await engine.query(rag_query, db_session=db_session)
         except Exception as exc:
             warnings.append(f"rag_engine generation failed: {exc}")
             logger.exception(

@@ -3,12 +3,13 @@ TenderWriter — Sparse Retriever (BM25 Keyword Search)
 
 Performs keyword-based retrieval using the BM25 algorithm.
 Chunk texts and metadata are restored from persisted dense-retriever payloads
-on startup, then the in-memory BM25 index is rebuilt and incrementally updated.
+and lexical-only SQL rows on startup, then the in-memory BM25 index is rebuilt.
 """
 
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 
 import structlog
@@ -18,8 +19,15 @@ from app.config import settings
 
 logger = structlog.get_logger()
 
+try:
+    from nltk.stem.snowball import ItalianStemmer
 
-# Common English stop words to filter out
+    _ITALIAN_STEMMER = ItalianStemmer()
+except ImportError:
+    _ITALIAN_STEMMER = None
+
+
+# Common English and Italian stop words to filter out.
 STOP_WORDS = {
     "a",
     "an",
@@ -84,7 +92,52 @@ STOP_WORDS = {
     "him",
     "her",
     "she",
+    "il", "lo", "la", "i", "gli", "le", "un", "uno", "una",
+    "di", "a", "da", "in", "con", "su", "per", "tra", "fra",
+    "del", "dello", "della", "dei", "degli", "delle",
+    "al", "allo", "alla", "ai", "agli", "alle",
+    "dal", "dallo", "dalla", "dai", "dagli", "dalle",
+    "nel", "nello", "nella", "nei", "negli", "nelle",
+    "sul", "sullo", "sulla", "sui", "sugli", "sulle",
+    "e", "ed", "o", "od", "ma", "però", "pero", "anche", "pure",
+    "che", "chi", "cui", "quale", "quali", "quanto", "quanta", "quanti", "quante",
+    "non", "no", "si", "sì", "se", "come", "dove", "quando", "perché", "perche",
+    "è", "sono", "sia", "siano", "essere", "stato", "stata", "stati", "state",
+    "ha", "hanno", "aveva", "avere", "viene", "vengono", "deve", "devono",
+    "può", "puo", "possono", "dovrà", "dovranno",
+    "questo", "questa", "questi", "queste", "quello", "quella", "quelli", "quelle",
+    "ogni", "tutto", "tutta", "tutti", "tutte", "altro", "altra", "altri", "altre",
+    "più", "piu", "meno", "molto", "molta", "molti", "molte", "tale", "tali",
+    "loro", "suo", "sua", "suoi", "sue", "proprio", "propria",
+    "ci", "vi", "ne", "mi", "ti", "d", "l", "all", "dell", "nell", "sull",
 }
+PRESERVED_TECHNICAL_TOKENS = frozenset({"ai", "api", "cig", "cup", "pec", "sla"})
+
+
+def _normalize_search_text(text: str) -> str:
+    normalized = (text or "").casefold().replace("’", "'").replace("`", "'")
+    decomposed = unicodedata.normalize("NFKD", normalized)
+    return "".join(char for char in decomposed if not unicodedata.combining(char))
+
+
+def _light_italian_stem(token: str) -> str:
+    if token in PRESERVED_TECHNICAL_TOKENS or any(char.isdigit() for char in token):
+        return token
+    if token.endswith("ita") and len(token) - 3 >= 3:
+        return token[:-3]
+    if _ITALIAN_STEMMER is not None:
+        return _ITALIAN_STEMMER.stem(token)
+    if len(token) <= 4:
+        return token
+    for suffix in (
+        "azioni", "azione", "imenti", "imento", "amenti", "amento",
+        "uzioni", "uzione", "usioni", "usione", "enze", "enza",
+        "mente", "ità", "ita", "atrice", "atori", "ante", "anti",
+        "abile", "abili", "ibile", "ibili", "ivo", "ivi", "iva", "ive",
+    ):
+        if token.endswith(suffix) and len(token) - len(suffix) >= 3:
+            return token[:-len(suffix)]
+    return token[:-1] if token[-1] in "aeiou" and len(token) > 4 else token
 
 
 @dataclass
@@ -119,12 +172,13 @@ class SparseRetriever:
         Applies lowercasing, punctuation removal, and stop word filtering.
         Keeps alphanumeric tokens and domain-specific patterns (e.g., ISO-9001).
         """
-        text = text.lower()
-        # Keep alphanumeric and hyphens (for codes like ISO-9001, PMP, etc.)
-        tokens = re.findall(r"\b[a-z0-9][\w-]*\b", text)
-        # Filter stop words but keep short technical tokens (e.g., "ai", "ml")
-        tokens = [t for t in tokens if t not in STOP_WORDS or len(t) <= 2]
-        return tokens
+        normalized = _normalize_search_text(text)
+        tokens = re.findall(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", normalized)
+        return [
+            _light_italian_stem(token)
+            for token in tokens
+            if token not in STOP_WORDS or token in PRESERVED_TECHNICAL_TOKENS
+        ]
 
     def build_index(self, texts: list[str], metadatas: list[dict]):
         """
@@ -189,13 +243,14 @@ class SparseRetriever:
             return []
 
         scores = self._bm25.get_scores(query_tokens)
+        query_token_set = set(query_tokens)
 
         # Get top-k indices
         scored_indices = sorted(enumerate(scores), key=lambda x: x[1], reverse=True)
 
-        results: list[SparseSearchResult] = []
+        candidates: list[tuple[int, float]] = []
         for idx, score in scored_indices:
-            if score <= 0:
+            if not query_token_set.intersection(self._tokenized_corpus[idx]):
                 continue
 
             metadata = self._corpus_metadata[idx]
@@ -204,20 +259,84 @@ class SparseRetriever:
             if filters and not self._matches_filters(metadata, filters):
                 continue
 
+            candidates.append((idx, float(score)))
+            if len(candidates) >= top_k:
+                break
+
+        if not candidates:
+            return []
+
+        maximum_score = max((score for _, score in candidates), default=0.0)
+        results: list[SparseSearchResult] = []
+        for rank, (idx, raw_score) in enumerate(candidates, start=1):
+            if maximum_score > 0:
+                normalized_score = max(0.0, raw_score) / maximum_score
+            else:
+                overlap = len(query_token_set.intersection(self._tokenized_corpus[idx]))
+                normalized_score = overlap / max(1, len(query_token_set))
+                if normalized_score == 0:
+                    normalized_score = 1.0 / rank
             results.append(
                 SparseSearchResult(
                     text=self._corpus_texts[idx],
-                    score=float(score),
-                    metadata=metadata,
+                    score=max(0.0, min(1.0, normalized_score)),
+                    metadata=self._corpus_metadata[idx],
                     chunk_index=idx,
                 )
             )
 
-            if len(results) >= top_k:
-                break
-
         logger.debug("BM25 search complete", query_tokens=len(query_tokens), results=len(results))
         return results
+
+    def document_section_map(
+        self,
+        document_key: str,
+        *,
+        max_sections: int = 24,
+    ) -> list[SparseSearchResult]:
+        """Return first chunks per cleaned section, sampled across document order."""
+        from app.rag.search_metadata import normalize_section_title
+
+        grouped: dict[str, SparseSearchResult] = {}
+        for index, (text, metadata) in enumerate(
+            zip(self._corpus_texts, self._corpus_metadata, strict=False)
+        ):
+            if str(metadata.get("document_key") or "") != document_key:
+                continue
+            title = normalize_section_title(metadata.get("section_title"), text)
+            page_number = metadata.get("page_number")
+            group_key = title.casefold() if title else (
+                f"page:{page_number}" if page_number is not None else f"chunk:{index // 3}"
+            )
+            if group_key in grouped:
+                continue
+            safe_metadata = {
+                key: value
+                for key, value in metadata.items()
+                if key not in {"extra", "source_file", "source_document_ref"}
+                and isinstance(value, (str, int, float, bool, type(None)))
+            }
+            if title:
+                safe_metadata["section_title"] = title
+            safe_metadata["overview_section_start"] = True
+            grouped[group_key] = SparseSearchResult(
+                text=text,
+                score=0.25,
+                metadata=safe_metadata,
+                chunk_index=index,
+            )
+
+        sections = list(grouped.values())
+        if max_sections <= 0 or len(sections) <= max_sections:
+            return sections
+        if max_sections == 1:
+            return [sections[0]]
+        last_index = len(sections) - 1
+        sample_indices = {
+            round(position * last_index / (max_sections - 1))
+            for position in range(max_sections)
+        }
+        return [section for index, section in enumerate(sections) if index in sample_indices]
 
     def _matches_filters(self, metadata: dict, filters: dict) -> bool:
         """Check if a chunk's metadata matches the given filters."""
@@ -243,6 +362,21 @@ class SparseRetriever:
 
         self.build_index(new_texts, new_metas)
         logger.info("Removed document from BM25 index", document_id=document_id)
+
+    def remove_by_document_keys(self, document_keys: set[str]):
+        """Remove indexed chunks for stable document keys and rebuild BM25."""
+        if not document_keys:
+            return
+
+        retained = [
+            (text, metadata)
+            for text, metadata in zip(self._corpus_texts, self._corpus_metadata, strict=False)
+            if metadata.get("document_key") not in document_keys
+        ]
+        self.build_index(
+            [text for text, _ in retained],
+            [metadata for _, metadata in retained],
+        )
 
     @property
     def corpus_size(self) -> int:

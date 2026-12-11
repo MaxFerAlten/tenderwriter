@@ -78,6 +78,7 @@ services:
 
   # --- llama.cpp Server for TenderWriter RAG ---
   llama-tender:
+    profiles: [ "local-llm" ]
     image: ghcr.io/kth8/llama-server-vulkan:latest
     container_name: tw-llama-tender
     restart: unless-stopped
@@ -183,7 +184,7 @@ services:
 
   # --- MinIO (Object Storage) ---
   minio:
-    image: minio/minio:latest
+    image: cgr.dev/chainguard/minio:latest-dev
     container_name: tw-minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
@@ -196,7 +197,7 @@ services:
     volumes:
       - minio_data:/data
     healthcheck:
-      test: [ "CMD", "curl", "-f", "http://localhost:9000/minio/health/live" ]
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9000/minio/health/live" ]
       interval: 10s
       timeout: 10s
       retries: 5
@@ -231,6 +232,10 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      args:
+        BUILD_CA_CERT_ENABLED: ${BUILD_CA_CERT_ENABLED:-false}
+      secrets:
+        - build-root-ca
     container_name: tw-celery-worker
     restart: unless-stopped
     command: celery -A app.celery worker --loglevel=info --concurrency=2
@@ -242,26 +247,35 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
       KPI_REASON_ENGINE_BASE_URL: ${KPI_REASON_ENGINE_BASE_URL:-http://tw-kpi-reason-engine:8010}
       KPI_REASON_ENGINE_SERVICE_TOKEN: ${KPI_REASON_ENGINE_SERVICE_TOKEN:-changeme-kpi-service-token}
     volumes:
       - ./backend/app:/app/app
+      - hf_model_cache:/opt/huggingface
 
   # --- Celery Beat (Scheduler) ---
   celery-beat:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      args:
+        BUILD_CA_CERT_ENABLED: ${BUILD_CA_CERT_ENABLED:-false}
+      secrets:
+        - build-root-ca
     container_name: tw-celery-beat
     restart: unless-stopped
     command: celery -A app.celery beat --loglevel=info
     env_file:
       - .env
+    environment:
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
     depends_on:
       redis:
         condition: service_healthy
     volumes:
       - ./backend/app:/app/app
+      - hf_model_cache:/opt/huggingface
 
   # --- Mailpit (SMTP Testing) ---
   mailpit:
@@ -277,6 +291,10 @@ services:
     build:
       context: ./ops-agent
       dockerfile: Dockerfile
+      args:
+        BUILD_CA_CERT_ENABLED: ${BUILD_CA_CERT_ENABLED:-false}
+      secrets:
+        - build-root-ca
     container_name: tw-ops-agent
     restart: unless-stopped
     environment:
@@ -296,13 +314,21 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      args:
+        BUILD_CA_CERT_ENABLED: ${BUILD_CA_CERT_ENABLED:-false}
+      secrets:
+        - build-root-ca
     container_name: tw-backend
     restart: unless-stopped
     env_file:
       - .env
+    networks:
+      - default
+      - copilot_private
     depends_on:
       postgres:
         condition: service_healthy
+        restart: true
       qdrant:
         condition: service_healthy
       redis:
@@ -311,6 +337,8 @@ services:
         condition: service_healthy
       gateway:
         condition: service_started
+      mock-external-llm:
+        condition: service_healthy
     environment:
       DATABASE_URL: ${DATABASE_URL}
       DB_SCHEMA_BOOTSTRAP_MODE: ${DB_SCHEMA_BOOTSTRAP_MODE:-alembic}
@@ -365,6 +393,10 @@ services:
       ANONYMIZER_ADMIN_TOKEN: ${ANONYMIZER_ADMIN_TOKEN:-tw-anonymizer-admin-token-change-me}
       EXTERNAL_LLM_URL: ${EXTERNAL_LLM_URL:-}
       EXTERNAL_LLM_MODEL: ${EXTERNAL_LLM_MODEL:-}
+      COPILOT_CLI_URL: ${COPILOT_CLI_URL:-http://host.docker.internal:8091}
+      COPILOT_CLI_SECRET: ${COPILOT_CLI_SECRET:-}
+      COPILOT_AUTH_MODE: ${COPILOT_AUTH_MODE:-session}
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
     ports:
       - "${APP_PORT:-8000}:8000"
     volumes:
@@ -372,6 +404,7 @@ services:
       - ./internalprompting:/app/internalprompting:ro
       - ./backend/migrations:/app/migrations
       - ./backend/alembic.ini:/app/alembic.ini:ro
+      - hf_model_cache:/opt/huggingface
     healthcheck:
       test: [ "CMD", "curl", "-f", "http://localhost:8000/health" ]
       interval: 10s
@@ -398,6 +431,10 @@ services:
     build:
       context: ./kpi-reason-engine
       dockerfile: Dockerfile
+      args:
+        BUILD_CA_CERT_ENABLED: ${BUILD_CA_CERT_ENABLED:-false}
+      secrets:
+        - build-root-ca
     container_name: tw-kpi-reason-engine
     restart: unless-stopped
     depends_on:
@@ -429,13 +466,17 @@ services:
       interval: 10s
       timeout: 10s
       retries: 5
-      start_period: 60s
+      start_period: 180s
 
   # --- Frontend (React + Vite) ---
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile.dev
+      args:
+        BUILD_CA_CERT_ENABLED: ${BUILD_CA_CERT_ENABLED:-false}
+      secrets:
+        - build-root-ca
     container_name: tw-frontend
     restart: unless-stopped
     depends_on:
@@ -485,13 +526,20 @@ services:
     build:
       context: ./gateway
       dockerfile: Dockerfile
+      args:
+        BUILD_CA_CERT_ENABLED: ${BUILD_CA_CERT_ENABLED:-false}
+      secrets:
+        - build-root-ca
     container_name: tw-gateway
     restart: unless-stopped
+    networks:
+      - default
+      - copilot_private
     environment:
-      GATEWAY_TENDER_UPSTREAM: ${GATEWAY_TENDER_UPSTREAM:-http://llama-tender:8080}
+      GATEWAY_TENDER_UPSTREAM: ${GATEWAY_TENDER_UPSTREAM:-http://mock-external-llm:18080/v1}
       GATEWAY_OPENCODE_UPSTREAM: http://llama-opencode:8080
       GATEWAY_TIMEOUT: ${GATEWAY_TIMEOUT:-1200}
-      GATEWAY_TENDER_DMZ_UPSTREAM: ${GATEWAY_TENDER_DMZ_UPSTREAM:-http://llama-tender:8080}
+      GATEWAY_TENDER_DMZ_UPSTREAM: ${GATEWAY_TENDER_DMZ_UPSTREAM:-http://mock-external-llm:18080/v1}
       GATEWAY_OPENCODE_DMZ_UPSTREAM: ${GATEWAY_OPENCODE_DMZ_UPSTREAM:-}
       GATEWAY_ANONYMIZER_URL: http://tw-anonymizer:8090
       GATEWAY_TENDER_CLOUD_PROVIDER: ${GATEWAY_TENDER_CLOUD_PROVIDER:-}
@@ -499,9 +547,10 @@ services:
       GATEWAY_OPENAI_API_KEY: ${GATEWAY_OPENAI_API_KEY:-}
       GATEWAY_ANTHROPIC_BASE_URL: ${GATEWAY_ANTHROPIC_BASE_URL:-https://api.anthropic.com}
       GATEWAY_ANTHROPIC_API_KEY: ${GATEWAY_ANTHROPIC_API_KEY:-}
+      GATEWAY_COPILOT_CLI_SECRET: ${COPILOT_CLI_SECRET:-}
     depends_on:
-      llama-tender:
-        condition: service_started
+      mock-external-llm:
+        condition: service_healthy
     ports:
       - "8085:8080"
       - "8086:8081"
@@ -511,6 +560,10 @@ services:
     build:
       context: ./anonymizer
       dockerfile: Dockerfile
+      args:
+        BUILD_CA_CERT_ENABLED: ${BUILD_CA_CERT_ENABLED:-false}
+      secrets:
+        - build-root-ca
     container_name: tw-anonymizer
     restart: unless-stopped
     env_file:
@@ -524,6 +577,36 @@ services:
       ANONYMIZER_ADMIN_TOKEN: ${ANONYMIZER_ADMIN_TOKEN:-tw-anonymizer-admin-token-change-me}
     ports:
       - "8090:8090"
+
+  # --- Optional isolated Copilot CLI provider (host bridge is the default) ---
+  copilot-cli:
+    profiles: [ "copilot-container" ]
+    build:
+      context: ./copilot-cli
+      dockerfile: Dockerfile
+      args:
+        BUILD_CA_CERT_ENABLED: ${BUILD_CA_CERT_ENABLED:-false}
+      secrets:
+        - build-root-ca
+    container_name: tw-copilot-cli
+    restart: unless-stopped
+    environment:
+      COPILOT_HOME: /copilot-data
+      COPILOT_CLI_PATH: /app/node_modules/@github/copilot/npm-loader.js
+      HOME: /copilot-data
+      COPILOT_CLI_SECRET: ${COPILOT_CLI_SECRET:-}
+      COPILOT_AUTH_MODE: container
+      COPILOT_CLI_PUBLIC_URL: http://copilot-cli:8091
+      PORT: 8091
+    expose:
+      - "8091"
+    networks:
+      - copilot_private
+    healthcheck:
+      test: [ "CMD", "node", "-e", "fetch('http://127.0.0.1:8091/health',{headers:{authorization:'Bearer '+process.env.COPILOT_CLI_SECRET}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   # ===================================================================
   # KEYCLOAK IAM (Identity & Access Management)
@@ -646,6 +729,10 @@ services:
     profiles: [ "videochat" ]
     build:
       context: ./mattermost-plugin-oidc
+      args:
+        BUILD_CA_CERT_ENABLED: ${BUILD_CA_CERT_ENABLED:-false}
+      secrets:
+        - build-root-ca
     container_name: tw-mm-plugin-oidc
     volumes:
       - mm_plugins:/mnt/plugins
@@ -831,6 +918,10 @@ services:
     build:
       context: ./vosk-it
       dockerfile: Dockerfile
+      args:
+        BUILD_CA_CERT_ENABLED: ${BUILD_CA_CERT_ENABLED:-false}
+      secrets:
+        - build-root-ca
     image: tw-vosk-it:latest
     container_name: tw-vosk
     restart: unless-stopped
@@ -930,3 +1021,11 @@ volumes:
   jitsi_web_cfg:
   jitsi_jigasi_cfg:
   jitsi_transcripts:
+  hf_model_cache:
+
+secrets:
+  build-root-ca:
+    file: ${BUILD_CA_CERT_FILE:-./.env.example}
+
+networks:
+  copilot_private:

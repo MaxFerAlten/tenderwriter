@@ -7,16 +7,24 @@ import {
     type KpiAnalysisJob,
     type KpiDiagnostics,
     type KpiForecast,
+    type KpiServiceResponse,
     type KpiTenderSnapshot,
     type KpiTransitions,
     type OperationalWorkspace,
     type TenderDetail,
 } from '../../../api/client';
-import { isAnalysisJobActive } from '../shared';
+import {
+    isAnalysisJobActive,
+    isKpiPayloadDegraded,
+    isKpiPayloadUnavailable,
+    kpiPayloadReason,
+} from '../shared';
 import { useAnalysisJobPolling } from './useAnalysisJobPolling';
+import { readLastKnownSnapshot, saveLastKnownSnapshot } from './snapshotCache';
 
 interface UseObservabilityTenderDetailOptions {
     selectedTenderId: number | null;
+    cacheScope: number | null;
     onPortfolioRefresh?: () => Promise<number | null> | Promise<void> | void;
 }
 
@@ -30,6 +38,11 @@ export interface UseObservabilityTenderDetailResult {
     analysisJob: KpiAnalysisJob | null;
     isDetailLoading: boolean;
     isRecomputing: boolean;
+    isKpiUnavailable: boolean;
+    isKpiDegraded: boolean;
+    isSnapshotUnavailable: boolean;
+    isSnapshotStale: boolean;
+    degradedReason: string | null;
     error: string | null;
     loadTenderDetail: (tenderId: number) => Promise<void>;
     handleRecompute: () => Promise<void>;
@@ -38,6 +51,7 @@ export interface UseObservabilityTenderDetailResult {
 
 export function useObservabilityTenderDetail({
     selectedTenderId,
+    cacheScope,
     onPortfolioRefresh,
 }: UseObservabilityTenderDetailOptions): UseObservabilityTenderDetailResult {
     const [tenderDetail, setTenderDetail] = useState<TenderDetail | null>(null);
@@ -49,12 +63,19 @@ export function useObservabilityTenderDetail({
     const [analysisJob, setAnalysisJob] = useState<KpiAnalysisJob | null>(null);
     const [isDetailLoading, setIsDetailLoading] = useState(false);
     const [isRecomputing, setIsRecomputing] = useState(false);
+    const [isKpiUnavailable, setIsKpiUnavailable] = useState(false);
+    const [isKpiDegraded, setIsKpiDegraded] = useState(false);
+    const [isSnapshotUnavailable, setIsSnapshotUnavailable] = useState(false);
+    const [isSnapshotStale, setIsSnapshotStale] = useState(false);
+    const [degradedReason, setDegradedReason] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const detailRequestIdRef = useRef(0);
+    const knownSnapshotsRef = useRef(new Map<number, KpiTenderSnapshot>());
 
     const loadTenderDetail = async (tenderId: number) => {
         const requestId = ++detailRequestIdRef.current;
         setIsDetailLoading(true);
+        setError(null);
         try {
             const [
                 snapshotResponse,
@@ -78,7 +99,36 @@ export function useObservabilityTenderDetail({
                 return;
             }
 
-            setSnapshot(snapshotResponse);
+            const kpiResponses: KpiServiceResponse[] = [
+                snapshotResponse,
+                diagnosticsResponse,
+                transitionsResponse,
+                forecastResponse,
+                analysisJobResponse,
+            ];
+            const unavailable = kpiResponses.some(isKpiPayloadUnavailable);
+            const degraded = kpiResponses.some(isKpiPayloadDegraded);
+            const reason = kpiResponses.map(kpiPayloadReason).find(Boolean) || null;
+            const snapshotUnavailable = isKpiPayloadUnavailable(snapshotResponse);
+            const cachedSnapshot = knownSnapshotsRef.current.get(tenderId)
+                || readLastKnownSnapshot(cacheScope, tenderId);
+
+            let displayedSnapshot = snapshotResponse;
+            let snapshotIsStale = false;
+            if (snapshotUnavailable && cachedSnapshot) {
+                displayedSnapshot = cachedSnapshot;
+                snapshotIsStale = true;
+            } else if (!snapshotUnavailable && snapshotResponse.status === 'ok') {
+                knownSnapshotsRef.current.set(tenderId, snapshotResponse);
+                saveLastKnownSnapshot(cacheScope, snapshotResponse);
+            }
+
+            setSnapshot(displayedSnapshot);
+            setIsSnapshotStale(snapshotIsStale);
+            setIsSnapshotUnavailable(snapshotUnavailable && !snapshotIsStale);
+            setIsKpiUnavailable(unavailable);
+            setIsKpiDegraded(degraded);
+            setDegradedReason(reason);
             setDiagnostics(diagnosticsResponse);
             setTransitions(transitionsResponse);
             setForecast(forecastResponse);
@@ -90,7 +140,21 @@ export function useObservabilityTenderDetail({
             if (requestId !== detailRequestIdRef.current) {
                 return;
             }
-            setError(detailError instanceof Error ? detailError.message : 'Failed to load KPI tender detail.');
+            const message = detailError instanceof Error ? detailError.message : 'Failed to load KPI tender detail.';
+            const cachedSnapshot = knownSnapshotsRef.current.get(tenderId)
+                || readLastKnownSnapshot(cacheScope, tenderId);
+            setError(message);
+            setIsKpiUnavailable(true);
+            setIsKpiDegraded(true);
+            setDegradedReason(message);
+            if (cachedSnapshot) {
+                knownSnapshotsRef.current.set(tenderId, cachedSnapshot);
+                setSnapshot(cachedSnapshot);
+                setIsSnapshotStale(true);
+                setIsSnapshotUnavailable(false);
+            } else {
+                setIsSnapshotUnavailable(true);
+            }
         } finally {
             if (requestId === detailRequestIdRef.current) {
                 setIsDetailLoading(false);
@@ -131,12 +195,27 @@ export function useObservabilityTenderDetail({
     };
 
     useEffect(() => {
+        knownSnapshotsRef.current.clear();
+    }, [cacheScope]);
+
+    useEffect(() => {
         if (selectedTenderId === null) {
             return;
         }
 
+        const cachedSnapshot = readLastKnownSnapshot(cacheScope, selectedTenderId);
+        if (cachedSnapshot) {
+            knownSnapshotsRef.current.set(selectedTenderId, cachedSnapshot);
+            setSnapshot(cachedSnapshot);
+            setIsSnapshotStale(true);
+            setIsSnapshotUnavailable(false);
+        } else {
+            setSnapshot(null);
+            setIsSnapshotStale(false);
+            setIsSnapshotUnavailable(false);
+        }
         void loadTenderDetail(selectedTenderId);
-    }, [selectedTenderId]);
+    }, [cacheScope, selectedTenderId]);
 
     useAnalysisJobPolling({
         selectedTenderId,
@@ -163,6 +242,11 @@ export function useObservabilityTenderDetail({
         analysisJob,
         isDetailLoading,
         isRecomputing,
+        isKpiUnavailable,
+        isKpiDegraded,
+        isSnapshotUnavailable,
+        isSnapshotStale,
+        degradedReason,
         error,
         loadTenderDetail,
         handleRecompute,

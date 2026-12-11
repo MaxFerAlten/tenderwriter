@@ -25,20 +25,20 @@
 flowchart TD
     START(( )) --> S0
 
-    S0["S0 Intake Opportunity"]
-    S1["S1 Go / No-Go"]
-    S2["S2 Bid Planning"]
-    S3["S3 Request Contributions"]
-    S4["S4 Coordination & Collection"]
-    S5["S5 Review / QA"]
-    S6["S6 Rework / Coordination Exception"]
-    S7["S7 Integrated Draft"]
-    S8["S8 Compliance Gate"]
-    S9["S9 Submission"]
-    S10["S10 Post-Submission Clarifications"]
-    S11["S11 Win"]
-    S12["S12 Loss"]
-    S13["S13 Excluded / Withdrawn / Stopped"]
+    S0["S0 Ingresso della gara"]
+    S1["S1 Decisione Go / No-Go"]
+    S2["S2 Pianificazione dell’offerta"]
+    S3["S3 Richiesta dei contributi"]
+    S4["S4 Coordinamento e raccolta"]
+    S5["S5 Revisione qualità e tecnica"]
+    S6["S6 Rilavorazione e chiarimenti"]
+    S7["S7 Bozza integrata"]
+    S8["S8 Verifica di conformità"]
+    S9["S9 Invio della gara"]
+    S10["S10 Chiarimenti dopo l’invio"]
+    S11["S11 Gara aggiudicata"]
+    S12["S12 Gara persa"]
+    S13["S13 Esclusa, ritirata o interrotta"]
     FIN(( ))
 
     S0 -->|tender_document_ingested| S1
@@ -101,6 +101,7 @@ flowchart TD
     classDef endcap fill:#1f1f1f,stroke:#cfcfcf,stroke-width:1.2,color:#ffffff;
 
     class S0,S1,S2,S3,S4,S5,S6,S7,S8,S9,S10 normal;
-    class S11,S12 positive;
+    class S11 positive;
+    class S12 terminal;
     class S13 terminal;
     class START,FIN endcap;
