@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+    getSearchScoreLabel,
+    getVisibleSearchMetadata,
     normalizeSearchErrorMessage,
     shouldShowEmptySearchState,
     shouldShowSearchResults,
@@ -46,5 +48,35 @@ describe('Search page helpers', () => {
             'NoValidHarFileError: No .har file found'
         );
         expect(normalizeSearchErrorMessage('Unable to fetch tender summary')).toBe('Unable to fetch tender summary');
+    });
+
+    it('explains how to recover when the Copilot app session is inactive', () => {
+        expect(normalizeSearchErrorMessage(
+            'OpenAI-compatible chat generation failed with status 503: {"error":{"code":"copilot_session_not_active"}}'
+        )).toBe(
+            'Sessione Copilot non attiva: apri la sessione nell’app GitHub Copilot, invoca tenderwriter_copilot_bridge_connect e ripeti la ricerca. Mostro le fonti recuperate.'
+        );
+    });
+
+    it('shows only safe primitive source metadata and never renders nested extra or temp paths', () => {
+        const visible = getVisibleSearchMetadata({
+            section_title: '6.10 Presa in carico',
+            page_number: 36,
+            filename: 'capitolato.pdf',
+            source_file: '/tmp/ingestion-123.pdf',
+            extra: { section_title: 'nested' },
+            debug: '[object Object]',
+        });
+
+        expect(visible).toEqual([
+            ['Sezione', '6.10 Presa in carico'],
+            ['Pagina', 36],
+            ['Documento', 'capitolato.pdf'],
+        ]);
+    });
+
+    it('labels lexical-only scores as relative BM25 scores instead of a zero dense match', () => {
+        expect(getSearchScoreLabel({ score: 0.84, sources: ['sparse'] })).toBe('BM25 rel. 84%');
+        expect(getSearchScoreLabel({ score: 0.42, sources: ['dense', 'sparse'] })).toBe('42% match');
     });
 });

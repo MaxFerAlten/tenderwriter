@@ -260,7 +260,7 @@ export default function OperationalWorkspacePanel({ tender, onDataChanged }: Ope
                     <div
                         style={{
                             display: 'grid',
-                            gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 20rem), 1fr))',
                             gap: '1rem',
                             alignItems: 'start',
                         }}

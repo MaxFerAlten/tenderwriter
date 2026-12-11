@@ -1,19 +1,25 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import type { KpiTransitions } from '../../api/client';
+import {
+    eventLabelIt,
+    groupCanonicalTransitions,
+    type CanonicalTransitionGroup,
+    type CanonicalTransitionTone,
+} from '../../pages/markovStateProcessModel';
 
-type NodeTone = 'normal' | 'positive' | 'terminal';
-type EdgeTone = 'default' | 'feedback' | 'terminal' | 'structural';
+type NodeTone = 'normal' | 'won' | 'lost' | 'terminal';
+type EdgeTone = CanonicalTransitionTone;
 
 export type MarkovGraphVisualMode = 'analytical' | 'presentation';
 
-interface CanonicalNode {
+export interface CanonicalNode {
     id: string;
     label: string;
     tone: NodeTone;
 }
 
-interface CanonicalEdge {
+export interface CanonicalEdge {
     from: string;
     to: string;
     event?: string;
@@ -36,24 +42,24 @@ interface ObservedGraphState {
 
 const EDGE_LINE_PATTERN = /^(\s*)([A-Z0-9]+)(?:\(\(.*?\)\)|\[.*?\]|\{.*?\})?\s*-->(?:\|([^|]+)\|)?\s*([A-Z0-9]+)(?:\(\(.*?\)\)|\[.*?\]|\{.*?\})?\s*$/;
 
-const CANONICAL_NODES: CanonicalNode[] = [
-    { id: 'S0', label: 'Intake Opportunity', tone: 'normal' },
-    { id: 'S1', label: 'Go / No-Go', tone: 'normal' },
-    { id: 'S2', label: 'Bid Planning', tone: 'normal' },
-    { id: 'S3', label: 'Request Contributions', tone: 'normal' },
-    { id: 'S4', label: 'Coordination & Collection', tone: 'normal' },
-    { id: 'S5', label: 'Review / QA', tone: 'normal' },
-    { id: 'S6', label: 'Rework / Coordination Exception', tone: 'normal' },
-    { id: 'S7', label: 'Integrated Draft', tone: 'normal' },
-    { id: 'S8', label: 'Compliance Gate', tone: 'normal' },
-    { id: 'S9', label: 'Submission', tone: 'normal' },
-    { id: 'S10', label: 'Post-Submission Clarifications', tone: 'normal' },
-    { id: 'S11', label: 'Win', tone: 'positive' },
-    { id: 'S12', label: 'Loss', tone: 'positive' },
-    { id: 'S13', label: 'Excluded / Withdrawn / Stopped', tone: 'terminal' },
+export const CANONICAL_NODES: CanonicalNode[] = [
+    { id: 'S0', label: 'Ingresso della gara', tone: 'normal' },
+    { id: 'S1', label: 'Decisione Go / No-Go', tone: 'normal' },
+    { id: 'S2', label: 'Pianificazione dell’offerta', tone: 'normal' },
+    { id: 'S3', label: 'Richiesta dei contributi', tone: 'normal' },
+    { id: 'S4', label: 'Coordinamento e raccolta', tone: 'normal' },
+    { id: 'S5', label: 'Revisione qualità e tecnica', tone: 'normal' },
+    { id: 'S6', label: 'Rilavorazione e chiarimenti', tone: 'normal' },
+    { id: 'S7', label: 'Bozza integrata', tone: 'normal' },
+    { id: 'S8', label: 'Verifica di conformità', tone: 'normal' },
+    { id: 'S9', label: 'Invio della gara', tone: 'normal' },
+    { id: 'S10', label: 'Chiarimenti dopo l’invio', tone: 'normal' },
+    { id: 'S11', label: 'Gara aggiudicata', tone: 'won' },
+    { id: 'S12', label: 'Gara persa', tone: 'lost' },
+    { id: 'S13', label: 'Esclusa, ritirata o interrotta', tone: 'terminal' },
 ];
 
-const CANONICAL_EDGES: CanonicalEdge[] = [
+export const CANONICAL_EDGES: CanonicalEdge[] = [
     { from: 'START', to: 'S0', tone: 'structural' },
     { from: 'S0', to: 'S1', event: 'tender_document_ingested' },
     { from: 'S1', to: 'S2', event: 'go_decision_recorded' },
@@ -290,6 +296,12 @@ function buildMermaidDiagram(
     const state = collectObservedGraphState(currentState, transitions);
     const lines: string[] = [];
     const templateLines = diagramTemplate.replace(/\r\n/g, '\n').split('\n');
+    const edgesByPair = new Map<string, CanonicalTransitionGroup>(
+        groupCanonicalTransitions(CANONICAL_EDGES)
+            .map((group) => [`${group.from}->${group.to}`, group] as const),
+    );
+    const drawnPairs = new Set<string>();
+    const drawnEdges: CanonicalEdge[] = [];
     let edgeIndex = 0;
 
     for (const line of templateLines) {
@@ -304,7 +316,7 @@ function buildMermaidDiagram(
             continue;
         }
 
-        const [, indent = '    ', from, templateLabel, to] = edgeMatch;
+        const [, indent = '    ', from, , to] = edgeMatch;
         const edge = CANONICAL_EDGES[edgeIndex];
         if (!edge) {
             throw new Error('Diagram template contains more edges than the canonical Markov graph.');
@@ -312,16 +324,32 @@ function buildMermaidDiagram(
         if (edge.from !== from || edge.to !== to) {
             throw new Error(`Diagram template edge mismatch at index ${edgeIndex}: expected ${edge.from} -> ${edge.to}, got ${from} -> ${to}.`);
         }
+        edgeIndex += 1;
 
-        const showLabel = Boolean(edge.event) && (visualMode === 'analytical' || isObservedEdge(edge, state) || isLatestEdge(edge, state));
-        if (showLabel) {
-            const label = wrapMermaidLabel(templateLabel || edge.event || '');
+        const pair = edgePair(edge);
+        if (drawnPairs.has(pair)) continue;
+        drawnPairs.add(pair);
+        const group = edgesByPair.get(pair);
+        const events = group?.events || (edge.event ? [edge.event] : []);
+        const latestEvent = state.latestPair === pair ? state.latestEdge?.split('|')[1] : undefined;
+        const observedEvents = events.filter((event) => state.observedEdges.has(`${pair}|${event}`));
+        const visibleEvents = visualMode === 'analytical'
+            ? events
+            : latestEvent
+                ? [latestEvent]
+                : observedEvents;
+        const groupedEdge = { ...edge, tone: group?.tone || edge.tone || 'default' };
+        drawnEdges.push(groupedEdge);
+
+        if (visibleEvents.length) {
+            const labelText = visibleEvents.length > 2
+                ? `${visibleEvents.length} eventi di esito`
+                : visibleEvents.map(eventLabelIt).join(' · ');
+            const label = wrapMermaidLabel(labelText);
             lines.push(`${indent}${from} -->|${label}| ${to}`);
         } else {
             lines.push(`${indent}${from} --> ${to}`);
         }
-
-        edgeIndex += 1;
     }
 
     if (edgeIndex !== CANONICAL_EDGES.length) {
@@ -330,13 +358,16 @@ function buildMermaidDiagram(
 
     lines.push('');
     lines.push('    classDef normal fill:#18263f,stroke:#93c5fd,stroke-width:1.35px,color:#f8fafc;');
-    lines.push('    classDef positive fill:#173627,stroke:#6ee7b7,stroke-width:1.4px,color:#ecfdf5;');
+    lines.push('    classDef won fill:#173627,stroke:#6ee7b7,stroke-width:1.4px,color:#ecfdf5;');
+    lines.push('    classDef lost fill:#472b31,stroke:#f2a6a8,stroke-width:1.4px,color:#fff1f2;');
     lines.push('    classDef terminal fill:#4a2026,stroke:#fca5a5,stroke-width:1.4px,color:#fff1f2;');
     lines.push('    classDef normalVisited fill:#1c3557,stroke:#bfdbfe,stroke-width:1.8px,color:#eff6ff;');
-    lines.push('    classDef positiveVisited fill:#1b4332,stroke:#86efac,stroke-width:1.8px,color:#f0fdf4;');
+    lines.push('    classDef wonVisited fill:#1b4332,stroke:#86efac,stroke-width:1.8px,color:#f0fdf4;');
+    lines.push('    classDef lostVisited fill:#5a3239,stroke:#fecdd3,stroke-width:1.8px,color:#fff1f2;');
     lines.push('    classDef terminalVisited fill:#5a2630,stroke:#fda4af,stroke-width:1.8px,color:#fff1f2;');
     lines.push('    classDef normalMuted fill:#0f172a,stroke:#334155,stroke-width:1px,color:#94a3b8;');
-    lines.push('    classDef positiveMuted fill:#0d1f19,stroke:#14532d,stroke-width:1px,color:#86efac;');
+    lines.push('    classDef wonMuted fill:#0d1f19,stroke:#14532d,stroke-width:1px,color:#86efac;');
+    lines.push('    classDef lostMuted fill:#26171b,stroke:#5f2932,stroke-width:1px,color:#fda4af;');
     lines.push('    classDef terminalMuted fill:#261217,stroke:#7f1d1d,stroke-width:1px,color:#fca5a5;');
     lines.push('    classDef current fill:#0f3a4a,stroke:#67e8f9,stroke-width:2.4px,color:#ecfeff;');
     lines.push('    classDef endcap fill:#0f172a,stroke:#94a3b8,stroke-width:1.2px,color:#ffffff;');
@@ -347,7 +378,7 @@ function buildMermaidDiagram(
 
     lines.push('    class START,FIN endcap;');
 
-    for (const [index, edge] of CANONICAL_EDGES.entries()) {
+    for (const [index, edge] of drawnEdges.entries()) {
         lines.push(`    linkStyle ${index} ${edgeStyle(edge, state, visualMode)};`);
     }
 
@@ -378,7 +409,7 @@ export default function MarkovStateGraph({
             })
             .catch((error) => {
                 if (!disposed) {
-                    const message = error instanceof Error ? error.message : 'Unable to load diagram template.';
+                    const message = error instanceof Error ? error.message : 'Impossibile caricare il modello del grafo.';
                     setTemplateError(message);
                 }
             });
@@ -436,7 +467,7 @@ export default function MarkovStateGraph({
                 bindFunctions?.(hostRef.current);
             } catch (error) {
                 if (!disposed) {
-                    const message = error instanceof Error ? error.message : 'Unable to render Mermaid graph.';
+                    const message = error instanceof Error ? error.message : 'Impossibile disegnare il grafo.';
                     setRenderError(message);
                 }
             }
@@ -462,7 +493,7 @@ export default function MarkovStateGraph({
                     color: '#fecaca',
                 }}
             >
-                Mermaid render failed: {errorMessage}
+                Errore nel disegno del grafo: {errorMessage}
             </div>
         );
     }
@@ -478,7 +509,7 @@ export default function MarkovStateGraph({
                     color: '#cbd5e1',
                 }}
             >
-                Loading Mermaid diagram template...
+                Caricamento del modello del grafo…
             </div>
         );
     }

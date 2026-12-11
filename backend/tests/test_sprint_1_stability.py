@@ -401,6 +401,15 @@ class GenerateProposalSectionTaskTests(unittest.TestCase):
             section_title: str = ""
             instructions: str = ""
             filters: dict = field(default_factory=dict)
+            route_key: str = "tender"
+            tender_id: int | None = None
+            anonymizer_enabled_override: bool | None = None
+            external_target_url: str | None = None
+            external_target_model: str | None = None
+            external_target_provider: str | None = None
+            external_target_api_key: str | None = None
+            external_target_id: int | None = None
+            external_target_timeout_ms: int | None = None
 
         class FakeQueryMode:
             WRITE_SECTION = "write_section"
@@ -414,10 +423,12 @@ class GenerateProposalSectionTaskTests(unittest.TestCase):
                 self.query_arg = None
                 FakeEngine.last_instance = self
 
-            async def initialize(self):
+            async def initialize(self, db_session=None):
+                del db_session
                 self.initialized = True
 
-            async def query(self, rag_query):
+            async def query(self, rag_query, *, db_session=None):
+                del db_session
                 self.query_arg = rag_query
                 return SimpleNamespace(answer="Generated section body")
 
@@ -429,7 +440,44 @@ class GenerateProposalSectionTaskTests(unittest.TestCase):
         fake_module.QueryMode = FakeQueryMode
         fake_module.RAGQuery = FakeRAGQuery
 
-        with patch.dict(sys.modules, {"app.rag.engine": fake_module}):
+        class FakeDb:
+            async def execute(self, statement):
+                del statement
+                return _ScalarResult(None)
+
+        class FakeSessionFactory:
+            def __call__(self):
+                return self
+
+            async def __aenter__(self):
+                return FakeDb()
+
+            async def __aexit__(self, exc_type, exc, traceback):
+                del exc_type, exc, traceback
+
+        policy = SimpleNamespace(
+            route_key="tender",
+            tender_id=None,
+            anonymizer_enabled=False,
+            target_base_url=None,
+            target_model=None,
+            target_provider=None,
+            target_api_key=None,
+            target_id=None,
+            target_timeout_ms=None,
+        )
+        with (
+            patch.dict(sys.modules, {"app.rag.engine": fake_module}),
+            patch.object(
+                tasks_module,
+                "get_async_session",
+                return_value=FakeSessionFactory(),
+            ),
+            patch(
+                "app.privacy_policy.resolve_effective_privacy_policy",
+                new=AsyncMock(return_value=policy),
+            ),
+        ):
             result = tasks_module.generate_proposal_section_task.run(
                 SimpleNamespace(retry=Mock()),
                 12,

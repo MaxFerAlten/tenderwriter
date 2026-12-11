@@ -1,0 +1,13 @@
+{
+    "name": "tenderwriter-copilot-cli-provider",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "start": "node server.mjs",
+        "test": "node --test"
+    },
+    "dependencies": {
+        "@github/copilot": "1.0.120",
+        "@microsoft/copilot-sdk": "2.0.7"
+    }
+}

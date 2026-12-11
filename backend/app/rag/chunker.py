@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 import structlog
 
 logger = structlog.get_logger()
+ChunkingMode = Literal["semantic", "deterministic"]
 
 
 @dataclass
@@ -59,12 +60,14 @@ class SemanticChunker:
         max_chunk_size: int = 1200,
         similarity_threshold: float = 0.45,
         overlap_sentences: int = 0,
+        mode: ChunkingMode = "semantic",
     ):
         self.embedder = embedder
         self.min_chunk_size = min_chunk_size
         self.max_chunk_size = max_chunk_size
         self.similarity_threshold = similarity_threshold
         self.overlap_sentences = overlap_sentences
+        self.mode = mode
 
     def _split_sentences(self, text: str) -> list[str]:
         """Split text into sentences using regex, preserving numbers and parens."""
@@ -83,17 +86,26 @@ class SemanticChunker:
         self,
         text: str,
         metadata: ChunkMetadata | None = None,
+        *,
+        mode: ChunkingMode | None = None,
     ) -> list[TextChunk]:
         """
-        Split text into semantically coherent chunks.
+        Split text semantically or deterministically while keeping source order.
 
-        If an embedder is available, uses semantic similarity to detect
-        topic boundaries. Otherwise, falls back to fixed-size chunking.
+        Deterministic mode avoids loading the embedding model and preserves the
+        exact source text when concatenating the resulting chunks.
         """
-        if not text or not text.strip():
+        if not text:
             return []
 
         metadata = metadata or ChunkMetadata()
+        selected_mode = mode or self.mode
+        if selected_mode == "deterministic":
+            return self._deterministic_chunk(text, metadata)
+
+        if not text.strip():
+            return []
+
         sentences = self._split_sentences(text)
 
         if len(sentences) <= 1:
@@ -155,6 +167,54 @@ class SemanticChunker:
                 chunk.vector = vector
 
         return chunks
+
+    def _deterministic_chunk(
+        self,
+        text: str,
+        base_metadata: ChunkMetadata,
+    ) -> list[TextChunk]:
+        """Split at sentence/word boundaries, with a hard limit for long tokens."""
+        if self.max_chunk_size < 1:
+            raise ValueError("max_chunk_size must be greater than zero")
+
+        pieces: list[str] = []
+        start = 0
+        while start < len(text):
+            hard_end = min(start + self.max_chunk_size, len(text))
+            if hard_end == len(text):
+                end = hard_end
+            else:
+                window = text[start:hard_end]
+                sentence_boundaries = list(re.finditer(r"(?<=[.!?;:])\s+", window))
+                whitespace_boundaries = list(re.finditer(r"\s+", window))
+                boundary = (
+                    sentence_boundaries[-1].end()
+                    if sentence_boundaries
+                    else whitespace_boundaries[-1].end()
+                    if whitespace_boundaries
+                    else len(window)
+                )
+                end = start + boundary
+
+            piece = text[start:end]
+            if pieces and len(piece) < self.min_chunk_size:
+                if len(pieces[-1]) + len(piece) <= self.max_chunk_size:
+                    pieces[-1] += piece
+                else:
+                    pieces.append(piece)
+            else:
+                pieces.append(piece)
+            start = end
+
+        return [
+            TextChunk(
+                text=piece,
+                metadata=ChunkMetadata(
+                    **{**base_metadata.__dict__, "chunk_index": index}
+                ),
+            )
+            for index, piece in enumerate(pieces)
+        ]
 
     def _semantic_chunk(
         self,

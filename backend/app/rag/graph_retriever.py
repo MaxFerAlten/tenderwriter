@@ -617,7 +617,7 @@ class GraphRetriever:
 
     async def _run_cypher(self, cypher: str, parameters: Mapping) -> list[dict]:
         async with self._driver.session() as session:
-            cursor = await session.run(cypher, dict(parameters))
+            cursor = await session.run(cypher, parameters=dict(parameters))
             return await cursor.data()
 
     async def _search_evidence_chunks(

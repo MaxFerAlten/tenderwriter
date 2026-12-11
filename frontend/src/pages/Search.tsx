@@ -111,10 +111,44 @@ const TRANSPORT_ERROR_PATTERNS: RegExp[] = [
 ];
 
 export function normalizeSearchErrorMessage(message: string): string {
+    if (/copilot_session_not_active/i.test(message)) {
+        return 'Sessione Copilot non attiva: apri la sessione nell’app GitHub Copilot, invoca tenderwriter_copilot_bridge_connect e ripeti la ricerca. Mostro le fonti recuperate.';
+    }
     if (TRANSPORT_ERROR_PATTERNS.some((pattern) => pattern.test(message))) {
         return 'Could not reach the backend. Make sure the API server is running on port 8000.';
     }
     return message;
+}
+
+const SEARCH_METADATA_LABELS: Record<string, string> = {
+    section_title: 'Sezione',
+    page_number: 'Pagina',
+    filename: 'Documento',
+    doc_type: 'Tipo',
+    tender_id: 'Gara',
+    procedure_label: 'Procedura',
+    fact_sheet_status: 'Stato verifica',
+};
+
+export function getVisibleSearchMetadata(metadata: Record<string, unknown>): Array<[string, string | number | boolean]> {
+    return Object.entries(metadata).flatMap(([key, value]) => {
+        if (
+            !Object.prototype.hasOwnProperty.call(SEARCH_METADATA_LABELS, key)
+            || (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean')
+            || value === ''
+            || (key === 'filename' && /[\\/]/.test(String(value)))
+        ) {
+            return [];
+        }
+        return [[SEARCH_METADATA_LABELS[key], value]];
+    });
+}
+
+export function getSearchScoreLabel(result: Pick<DisplayResult, 'score' | 'sources'>): string {
+    const percentage = `${(result.score * 100).toFixed(0)}%`;
+    return result.sources.length > 0 && result.sources.every((source) => source === 'sparse')
+        ? `BM25 rel. ${percentage}`
+        : `${percentage} match`;
 }
 
 export function shouldShowSearchResults(input: SearchResultsVisibilityInput): boolean {
@@ -1302,8 +1336,10 @@ export default function RAGSearch() {
                                                     : result.score > 0.7
                                                         ? 'var(--accent-amber)'
                                                         : 'var(--text-muted)',
-                                            }}>
-                                                {(result.score * 100).toFixed(0)}% match
+                                            }} title={result.sources.length > 0 && result.sources.every((source) => source === 'sparse')
+                                                ? 'Punteggio BM25 normalizzato al massimo della query'
+                                                : 'Pertinenza combinata dei retriever'}>
+                                                {getSearchScoreLabel(result)}
                                             </span>
                                         </div>
 
@@ -1311,11 +1347,11 @@ export default function RAGSearch() {
                                             {result.text}
                                         </p>
 
-                                        {Object.keys(result.metadata).length > 0 && (
+                                        {getVisibleSearchMetadata(result.metadata).length > 0 && (
                                             <div style={{ display: 'flex', gap: '0.75rem', fontSize: '0.75rem', color: 'var(--text-muted)', flexWrap: 'wrap' }}>
-                                                {Object.entries(result.metadata).map(([key, value]) => (
+                                                {getVisibleSearchMetadata(result.metadata).map(([key, value]) => (
                                                     <span key={key}>
-                                                        <strong>{key}:</strong> {String(value)}
+                                                        <strong>{key}:</strong> {value}
                                                     </span>
                                                 ))}
                                             </div>

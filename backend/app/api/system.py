@@ -191,7 +191,7 @@ async def rebuild_bm25_index(
         raise HTTPException(status_code=503, detail="Sparse retriever not initialized")
 
     try:
-        rag_engine._bootstrap_sparse_retriever()
+        await rag_engine._bootstrap_sparse_retriever()
         size = rag_engine.sparse_retriever.corpus_size
         logger.info("Manual BM25 rebuild completed", corpus_size=size)
         return {"status": "ok", "message": "BM25 index rebuilt successfully", "corpus_size": size}

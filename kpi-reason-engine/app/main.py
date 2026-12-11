@@ -4,12 +4,13 @@ from contextlib import asynccontextmanager
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
 import logging
-from time import perf_counter
+from time import perf_counter, sleep
 from typing import Any
 
 import structlog
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.responses import JSONResponse, PlainTextResponse
+from sqlalchemy.exc import OperationalError
 
 from app.analytics import AnalysisSnapshot, compute_analysis_snapshot
 from app.auth import require_internal_service
@@ -82,20 +83,49 @@ structlog.configure(
 )
 logger = structlog.get_logger(__name__)
 
+DATABASE_STARTUP_RETRY_ATTEMPTS = 24
+DATABASE_STARTUP_RETRY_DELAY_SECONDS = 5
+
+
+def _initialize_store_with_retry() -> SqliteStore:
+    for attempt in range(1, DATABASE_STARTUP_RETRY_ATTEMPTS + 1):
+        store = SqliteStore(
+            settings.database_path,
+            database_url=settings.resolved_database_url,
+            schema_name=settings.normalized_database_schema,
+        )
+        try:
+            run_migrations(
+                database_url=settings.resolved_database_url,
+                database_path=settings.database_path,
+                schema_name=settings.normalized_database_schema,
+            )
+            store.open()
+            return store
+        except OperationalError as error:
+            store.close()
+            if attempt == DATABASE_STARTUP_RETRY_ATTEMPTS:
+                logger.error(
+                    "database.startup_failed",
+                    attempts=attempt,
+                    error_type=type(error).__name__,
+                )
+                raise
+            logger.warning(
+                "database.startup_retry",
+                attempt=attempt,
+                max_attempts=DATABASE_STARTUP_RETRY_ATTEMPTS,
+                retry_in_seconds=DATABASE_STARTUP_RETRY_DELAY_SECONDS,
+                error_type=type(error).__name__,
+            )
+            sleep(DATABASE_STARTUP_RETRY_DELAY_SECONDS)
+
+    raise RuntimeError("Database startup retries ended unexpectedly.")
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    run_migrations(
-        database_url=settings.resolved_database_url,
-        database_path=settings.database_path,
-        schema_name=settings.normalized_database_schema,
-    )
-    store = SqliteStore(
-        settings.database_path,
-        database_url=settings.resolved_database_url,
-        schema_name=settings.normalized_database_schema,
-    )
-    store.open()
+    store = _initialize_store_with_retry()
     migration_report = None
     validation_report = None
     if settings.auto_migrate_legacy_on_startup and settings.legacy_sqlite_source_path:
@@ -728,6 +758,7 @@ async def get_snapshot(
     tender, snapshot_record, _transition_snapshot = _load_snapshot_state(store, external_tender_id)
     if tender is None or snapshot_record is None:
         return TenderSnapshotResponse(
+            status="not_ready",
             external_tender_id=external_tender_id,
             generated_at=_snapshot_generated_at(snapshot_record),
             kpis=_placeholder_scores(),
@@ -743,6 +774,7 @@ async def get_snapshot(
         *_base_notes(external_tender_id, store),
     ]
     return TenderSnapshotResponse(
+        status="ok",
         external_tender_id=external_tender_id,
         analytical_phase=snapshot_record.get("analytical_phase"),
         health=snapshot_record.get("health", "unknown"),
@@ -765,6 +797,7 @@ async def get_diagnostics(
     tender, snapshot_record, _transition_snapshot = _load_snapshot_state(store, external_tender_id)
     if tender is None or snapshot_record is None:
         return DiagnosticsResponse(
+            status="not_ready",
             external_tender_id=external_tender_id,
             generated_at=datetime.now(timezone.utc),
             summary="Tender not synchronized yet.",
@@ -775,6 +808,7 @@ async def get_diagnostics(
     findings = list(snapshot_record.get('findings', []))
     findings.extend(_base_notes(external_tender_id, store))
     return DiagnosticsResponse(
+        status="ok",
         external_tender_id=external_tender_id,
         generated_at=_snapshot_generated_at(snapshot_record),
         summary=str(snapshot_record.get("summary") or "Diagnostics unavailable."),
@@ -795,6 +829,7 @@ async def get_transitions(
     tender, snapshot_record, transition_snapshot = _load_snapshot_state(store, external_tender_id)
     if tender is None or snapshot_record is None:
         return TransitionsResponse(
+            status="not_ready",
             external_tender_id=external_tender_id,
             generated_at=datetime.now(timezone.utc),
             summary="Tender not synchronized yet.",
@@ -804,6 +839,7 @@ async def get_transitions(
         )
 
     return TransitionsResponse(
+        status="ok",
         external_tender_id=external_tender_id,
         generated_at=_snapshot_generated_at(snapshot_record),
         summary=transition_snapshot.summary if transition_snapshot is not None else "Tender not synchronized yet.",
@@ -843,6 +879,7 @@ async def get_forecast(
     }
     rehearsal_summary = store.get_rehearsal_summary(external_tender_id) if tender is not None else None
     return ForecastResponse(
+        status=("ok" if tender is not None else "not_ready"),
         external_tender_id=external_tender_id,
         generated_at=_snapshot_generated_at(snapshot_record),
         summary=forecast.summary,
@@ -901,6 +938,7 @@ async def get_portfolio_overview(
 ) -> PortfolioOverviewResponse:
     overview = store.get_portfolio_overview()
     return PortfolioOverviewResponse(
+        status="ok",
         generated_at=datetime.now(timezone.utc),
         portfolio_health=overview["portfolio_health"],
         total_tenders=overview["total_tenders"],
@@ -919,6 +957,7 @@ async def get_portfolio_bottlenecks(
     store: SqliteStore = Depends(get_store),
 ) -> PortfolioBottlenecksResponse:
     return PortfolioBottlenecksResponse(
+        status="ok",
         generated_at=datetime.now(timezone.utc),
         items=[BottleneckItem(**item) for item in store.list_bottlenecks()],
     )
@@ -934,6 +973,7 @@ async def get_portfolio_intelligence(
 ) -> PortfolioIntelligenceResponse:
     intelligence = store.get_portfolio_intelligence()
     return PortfolioIntelligenceResponse(
+        status="ok",
         generated_at=datetime.now(timezone.utc),
         phase_hotspots=[PortfolioPhaseHotspot(**item) for item in intelligence.get("phase_hotspots") or []],
         risk_hotspots=[PortfolioRiskHotspot(**item) for item in intelligence.get("risk_hotspots") or []],

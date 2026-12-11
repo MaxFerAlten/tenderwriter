@@ -10,6 +10,8 @@ type ScriptEventType = 'load' | 'error';
 class MockScriptElement {
     src = '';
     async = false;
+    dataset: Record<string, string> = {};
+    removed = false;
     private listeners: Record<ScriptEventType, Array<() => void>> = {
         load: [],
         error: [],
@@ -19,8 +21,18 @@ class MockScriptElement {
         this.listeners[type].push(listener);
     }
 
-    setAttribute(_name: string, _value: string): void {
-        // Attribute values are not used by the loader assertions in these tests.
+    setAttribute(name: string, value: string): void {
+        if (name === 'data-onlyoffice-api') {
+            this.dataset.onlyofficeApi = value;
+        }
+    }
+
+    removeEventListener(type: ScriptEventType, listener: () => void): void {
+        this.listeners[type] = this.listeners[type].filter((registered) => registered !== listener);
+    }
+
+    remove(): void {
+        this.removed = true;
     }
 
     dispatch(type: ScriptEventType): void {
@@ -50,6 +62,7 @@ describe('loadOnlyOfficeApiScript', () => {
     afterEach(() => {
         resetOnlyOfficeScriptLoadersForTest();
         vi.unstubAllGlobals();
+        vi.useRealTimers();
         vi.restoreAllMocks();
     });
 
@@ -96,5 +109,29 @@ describe('loadOnlyOfficeApiScript', () => {
             undefined,
             undefined,
         ]);
+    });
+
+    it('times out a stalled script load and allows a retry', async () => {
+        vi.useFakeTimers();
+        const appendedScripts: MockScriptElement[] = [];
+        createElement.mockImplementation(() => new MockScriptElement());
+        querySelector.mockReturnValue(null);
+        appendChild.mockImplementation((script: MockScriptElement) => {
+            appendedScripts.push(script);
+        });
+
+        const firstPromise = loadOnlyOfficeApiScript('http://localhost:8443');
+        const firstRejection = expect(firstPromise).rejects.toThrow(
+            'OnlyOffice API did not load within 15 seconds'
+        );
+        await vi.runAllTimersAsync();
+        await firstRejection;
+        expect(appendedScripts[0].removed).toBe(true);
+
+        const retryPromise = loadOnlyOfficeApiScript('http://localhost:8443');
+        const retryRejection = expect(retryPromise).rejects.toThrow('Cannot load OnlyOffice');
+        expect(createElement).toHaveBeenCalledTimes(2);
+        appendedScripts[1].dispatch('error');
+        await retryRejection;
     });
 });

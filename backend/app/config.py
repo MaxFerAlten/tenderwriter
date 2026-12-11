@@ -83,6 +83,9 @@ class Settings(BaseSettings):
     anonymizer_circuit_open_seconds: float = 30.0
     external_llm_url: str = ""
     external_llm_model: str = ""
+    copilot_cli_url: str = "http://host.docker.internal:8091"
+    copilot_cli_secret: str = ""
+    copilot_auth_mode: str = "session"
 
     # --- Embeddings ---
     embedding_model: str = "BAAI/bge-base-en-v1.5"

@@ -14,11 +14,13 @@ import {
     Trash2,
     ToggleRight,
     ToggleLeft,
+    Github,
 } from 'lucide-react';
 import {
     ragApi,
     systemApi,
     gatewayApi,
+    copilotApi,
     llmSettingsApi,
     authApi,
     anonymizerApi,
@@ -32,6 +34,7 @@ import {
     type AnonymizerAuditEntryData,
     type AnonymizerLastRagDebugData,
     type AnonymizerTestResult,
+    CopilotProviderStatus,
 } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -71,6 +74,7 @@ const ROUTE_POLICY_OPTIONS = ['tender', 'opencode'] as const;
 const GATEWAY_METHOD_OPTIONS = [
     { value: 'llama_cpp', label: 'Metodo attuale (llama.cpp / LM Studio)' },
     { value: 'openrouter', label: 'OpenRouter' },
+    { value: 'copilot_cli', label: 'GitHub Copilot (sessione app)' },
 ] as const;
 
 type GatewayConnectionMethod = (typeof GATEWAY_METHOD_OPTIONS)[number]['value'];
@@ -79,15 +83,17 @@ const isOpenRouterBaseUrl = (value?: string | null): boolean =>
     (value || '').toLowerCase().includes('openrouter.ai');
 
 const getGatewayConnectionMethod = (target: Partial<GatewayTarget>): GatewayConnectionMethod =>
-    target.connection_method === 'openrouter' || target.provider === 'openrouter' || isOpenRouterBaseUrl(target.base_url)
-        ? 'openrouter'
-        : 'llama_cpp';
+    target.connection_method === 'copilot_cli' || target.provider === 'copilot'
+        ? 'copilot_cli'
+        : target.connection_method === 'openrouter' || target.provider === 'openrouter' || isOpenRouterBaseUrl(target.base_url)
+            ? 'openrouter'
+            : 'llama_cpp';
 
 const getGatewayProviderForMethod = (method: GatewayConnectionMethod): string =>
-    method === 'openrouter' ? 'openrouter' : 'llama';
+    method === 'openrouter' ? 'openrouter' : method === 'copilot_cli' ? 'copilot' : 'llama';
 
 const formatGatewayMethodLabel = (method: GatewayConnectionMethod): string =>
-    method === 'openrouter' ? 'OpenRouter' : 'Metodo attuale';
+    method === 'openrouter' ? 'OpenRouter' : method === 'copilot_cli' ? 'GitHub Copilot (sessione app)' : 'Metodo attuale';
 
 const normalizeGatewayTarget = (target: GatewayTarget): GatewayTarget => {
     const connectionMethod = getGatewayConnectionMethod(target);
@@ -147,6 +153,10 @@ const Settings: FC = () => {
     const savedTargetsRef = useRef<GatewayTarget[]>([]);  // snapshot of DB state
     const [gwLoading, setGwLoading] = useState(false);
     const [gwError, setGwError] = useState<string | null>(null);
+    const [copilotStatus, setCopilotStatus] = useState<CopilotProviderStatus | null>(null);
+    const [copilotLoading, setCopilotLoading] = useState(false);
+    const [copilotActionError, setCopilotActionError] = useState<string | null>(null);
+    const [copilotTargetSaving, setCopilotTargetSaving] = useState(false);
     const [gwForm, setGwForm] = useState<Partial<Omit<GatewayTarget, 'id'>>>({
         route_key: 'tender',
         target_kind: 'docker',
@@ -280,6 +290,87 @@ const Settings: FC = () => {
         }
     };
 
+    const loadCopilotStatus = async () => {
+        setCopilotLoading(true);
+        try {
+            const status = await copilotApi.getStatus();
+            setCopilotStatus(status);
+            setCopilotActionError(null);
+        } catch (err) {
+            setCopilotStatus({
+                state: 'error',
+                cli_installed: null,
+                authenticated: false,
+                auth_mode: 'session',
+                extension_installed: null,
+                session_connected: false,
+                base_url: null,
+                message: err instanceof Error ? err.message : 'Bridge Copilot non raggiungibile.',
+            });
+        } finally {
+            setCopilotLoading(false);
+        }
+    };
+
+    const activateCopilotTarget = async (routeKey: 'tender' | 'global') => {
+        if (!copilotStatus?.authenticated) return;
+        try {
+            setCopilotTargetSaving(true);
+            setCopilotActionError(null);
+            const currentTarget = gatewayTargets.find((target) =>
+                target.route_key === routeKey && target.provider === 'copilot'
+            );
+            const enabledRoutePriorities = gatewayTargets
+                .filter((target) =>
+                    target.route_key === routeKey
+                    && target.enabled
+                    && target.id !== currentTarget?.id
+                )
+                .map((target) => target.priority);
+            const priority = enabledRoutePriorities.length
+                ? Math.min(1, ...enabledRoutePriorities) - 1
+                : 1;
+            if (currentTarget) {
+                await gatewayApi.updateTarget(currentTarget.id, {
+                    route_key: routeKey,
+                    connection_method: 'copilot_cli',
+                    provider: 'copilot',
+                    base_url: copilotStatus?.base_url || 'http://host.docker.internal:8091',
+                    model_name: 'auto',
+                    enabled: true,
+                    priority,
+                    use_anonymizer: false,
+                });
+            } else {
+                await gatewayApi.createTarget({
+                    route_key: routeKey,
+                    target_kind: 'docker',
+                    connection_method: 'copilot_cli',
+                    provider: 'copilot',
+                    base_url: copilotStatus?.base_url || 'http://host.docker.internal:8091',
+                    model_name: 'auto',
+                    api_key: '',
+                    enabled: true,
+                    priority,
+                    timeout_ms: 120000,
+                    use_anonymizer: false,
+                    metadata_json: {},
+                });
+            }
+            await loadGatewayTargets();
+            setSaveResult({
+                tone: 'success',
+                message: routeKey === 'global'
+                    ? 'GitHub Copilot è attivo per AI Search globale.'
+                    : 'GitHub Copilot è attivo come provider Tender.',
+            });
+        } catch (err) {
+            setCopilotActionError(err instanceof Error ? err.message : 'Non è stato possibile attivare GitHub Copilot.');
+        } finally {
+            setCopilotTargetSaving(false);
+        }
+    };
+
     const loadSystemCapabilities = async () => {
         if (user?.role !== 'admin') {
             return;
@@ -301,6 +392,7 @@ const Settings: FC = () => {
         loadAllSettings();
         if (user?.role === 'admin') {
             loadGatewayTargets();
+            loadCopilotStatus();
             loadSystemCapabilities();
             loadAnonymizerPanel();
             loadEffectiveAnonymizerPolicy();
@@ -321,6 +413,10 @@ const Settings: FC = () => {
         const connectionMethod = getGatewayConnectionMethod(gwForm);
         if (!gwForm.base_url) {
             setGwError('Base URL obbligatoria');
+            return;
+        }
+        if (connectionMethod === 'copilot_cli' && !copilotStatus?.authenticated) {
+            setGwError('Autentica prima il tuo account GitHub Copilot.');
             return;
         }
         if (connectionMethod === 'openrouter' && !gwForm.model_name) {
@@ -946,6 +1042,123 @@ const Settings: FC = () => {
                                 </div>
                             </div>
 
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem', padding: '1rem', background: 'var(--bg-glass)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-default)' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem' }}>
+                                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.65rem' }}>
+                                        <Github size={19} aria-hidden="true" />
+                                        <div>
+                                            <h3 style={{ fontWeight: 600, fontSize: '0.9rem', margin: 0 }}>GitHub Copilot (sessione app)</h3>
+                                            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0.3rem 0 0 0' }}>
+                                                Usa una sessione Copilot dell’app GitHub già aperta; non richiede login CLI né token da inserire.
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <button
+                                        className="btn btn-ghost btn-sm"
+                                        onClick={() => void loadCopilotStatus()}
+                                        disabled={copilotLoading}
+                                        aria-label="Aggiorna stato GitHub Copilot"
+                                    >
+                                        {copilotLoading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+                                        Aggiorna
+                                    </button>
+                                </div>
+
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', padding: '0.7rem 0.8rem', border: '1px solid var(--border-default)', borderRadius: 'var(--radius-sm)', background: 'var(--bg-secondary)' }}>
+                                    <span style={{ minWidth: 0, overflowWrap: 'anywhere', fontSize: '0.83rem', color: 'var(--text-secondary)' }}>
+                                        {copilotStatus?.message || 'Verifica del bridge Copilot in corso.'}
+                                    </span>
+                                    <span
+                                        role="status"
+                                        style={{
+                                            flexShrink: 0,
+                                            fontSize: '0.72rem',
+                                            fontWeight: 600,
+                                            color: copilotStatus?.state === 'connected'
+                                                ? '#10b981'
+                                                : copilotStatus?.state === 'error'
+                                                    ? '#ef4444'
+                                                    : copilotStatus?.state === 'not_authenticated'
+                                                        || copilotStatus?.state === 'not_connected'
+                                                        || copilotStatus?.state === 'not_active'
+                                                        ? '#d97706'
+                                                        : 'var(--text-muted)',
+                                        }}
+                                    >
+                                        {copilotStatus?.state === 'connected'
+                                            ? 'Connesso'
+                                            : copilotStatus?.state === 'not_authenticated'
+                                                ? 'Accesso host richiesto'
+                                                : copilotStatus?.state === 'not_connected'
+                                                    ? 'Sessione non collegata'
+                                                    : copilotStatus?.state === 'not_active'
+                                                        ? 'Sessione non attiva'
+                                                    : copilotStatus?.state === 'not_installed'
+                                                        ? 'Estensione non disponibile'
+                                                        : copilotStatus?.state === 'error'
+                                                            ? 'Bridge non disponibile'
+                                                            : 'Verifica…'}
+                                    </span>
+                                </div>
+
+                                {copilotActionError && (
+                                    <div role="alert" style={{ padding: '0.7rem 0.8rem', borderRadius: 'var(--radius-sm)', background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', fontSize: '0.82rem' }}>
+                                        {copilotActionError}
+                                    </div>
+                                )}
+
+                                {copilotStatus?.auth_mode === 'session' && !copilotStatus.session_connected && (
+                                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                                        {copilotStatus.state === 'not_active'
+                                            ? <>Sessione Copilot non attiva: apri la sessione nell’app GitHub Copilot e invoca <code>tenderwriter_copilot_bridge_connect</code>, poi ripeti la richiesta. Il relay attende la riconnessione per la richiesta corrente.</>
+                                            : copilotStatus.state === 'error'
+                                            ? <>Il relay host non risponde. Avvia <code>start_copilot_bridge.bat</code>; il watchdog lo riavvia automaticamente dopo l’installazione. Se la sessione app non è più collegata, invoca <code>tenderwriter_copilot_bridge_connect</code> e aggiorna lo stato.</>
+                                            : <>Avvia <code>build_and_start.bat</code>, apri nell’app GitHub Copilot la sessione da usare e invoca il tool <code>tenderwriter_copilot_bridge_connect</code>. Poi aggiorna questo stato.</>}
+                                    </div>
+                                )}
+
+                                {copilotStatus?.auth_mode === 'host' && !copilotStatus.authenticated && (
+                                    <div role="status" style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                                        Modalità CLI opzionale: autentica la CLI sul PC host, poi aggiorna lo stato.
+                                    </div>
+                                )}
+
+                                <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+                                    {copilotStatus?.state === 'connected' && (
+                                        <>
+                                        <button
+                                            className="btn btn-primary btn-sm"
+                                            onClick={() => void activateCopilotTarget('tender')}
+                                            disabled={copilotTargetSaving || gatewayTargets.some((target) =>
+                                                target.route_key === 'tender' && target.provider === 'copilot' && target.enabled
+                                            )}
+                                        >
+                                            {copilotTargetSaving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+                                            {gatewayTargets.some((target) => target.route_key === 'tender' && target.provider === 'copilot' && target.enabled)
+                                                ? 'Provider già attivo per Tender'
+                                                : 'Attiva per Tender'}
+                                        </button>
+                                        <button
+                                            className="btn btn-ghost btn-sm"
+                                            onClick={() => void activateCopilotTarget('global')}
+                                            disabled={copilotTargetSaving || gatewayTargets.some((target) =>
+                                                target.route_key === 'global' && target.provider === 'copilot' && target.enabled
+                                            )}
+                                        >
+                                            {copilotTargetSaving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+                                            {gatewayTargets.some((target) => target.route_key === 'global' && target.provider === 'copilot' && target.enabled)
+                                                ? 'Provider già attivo per AI Search'
+                                                : 'Attiva per AI Search globale'}
+                                        </button>
+                                        </>
+                                    )}
+                                </div>
+
+                                <p style={{ fontSize: '0.76rem', lineHeight: 1.45, color: 'var(--text-muted)', margin: 0 }}>
+                                    Le richieste Tender useranno la sessione Copilot collegata e il modello selezionato nell’app. Durante una richiesta i tool esterni sono bloccati, ma la cronologia della sessione resta quella dell’app. Verifica le policy sui dati di gara prima di attivare il provider; nessun token o API key viene chiesto o mostrato qui.
+                                </p>
+                            </div>
+
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '1rem', background: 'var(--bg-glass)', borderRadius: 'var(--radius-md)', border: '1px solid rgba(14, 116, 144, 0.28)' }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem' }}>
                                     <div>
@@ -1444,6 +1657,7 @@ const Settings: FC = () => {
                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', alignItems: 'center' }}>
                                     <select className="form-select" value={gwForm.route_key} onChange={(e) => setGwForm({ ...gwForm, route_key: e.target.value })}>
                                         <option value="tender">tender</option>
+                                        <option value="global">AI Search globale</option>
                                         <option value="opencode">opencode</option>
                                     </select>
                                     <select
@@ -1455,6 +1669,11 @@ const Settings: FC = () => {
                                                 ...gwForm,
                                                 connection_method: method,
                                                 provider: getGatewayProviderForMethod(method),
+                                                base_url: method === 'copilot_cli'
+                                                    ? (copilotStatus?.base_url || 'http://host.docker.internal:8091')
+                                                    : gwForm.base_url,
+                                                model_name: method === 'copilot_cli' ? 'auto' : gwForm.model_name,
+                                                api_key: method === 'copilot_cli' ? '' : gwForm.api_key,
                                             });
                                         }}
                                     >
@@ -1464,13 +1683,15 @@ const Settings: FC = () => {
                                     </select>
                                     <input className="form-input" placeholder="Base URL" value={gwForm.base_url || ''} onChange={(e) => setGwForm({ ...gwForm, base_url: e.target.value })} />
                                     <input className="form-input" placeholder="Modello (opzionale)" value={gwForm.model_name || ''} onChange={(e) => setGwForm({ ...gwForm, model_name: e.target.value })} />
-                                    <input
-                                        type="password"
-                                        className="form-input"
-                                        placeholder={getGatewayConnectionMethod(gwForm) === 'openrouter' ? 'API key OpenRouter' : 'API key (solo se richiesta)'}
-                                        value={gwForm.api_key || ''}
-                                        onChange={(e) => setGwForm({ ...gwForm, api_key: e.target.value })}
-                                    />
+                                    {getGatewayConnectionMethod(gwForm) !== 'copilot_cli' && (
+                                        <input
+                                            type="password"
+                                            className="form-input"
+                                            placeholder={getGatewayConnectionMethod(gwForm) === 'openrouter' ? 'API key OpenRouter' : 'API key (solo se richiesta)'}
+                                            value={gwForm.api_key || ''}
+                                            onChange={(e) => setGwForm({ ...gwForm, api_key: e.target.value })}
+                                        />
+                                    )}
                                     <input type="number" className="form-input" placeholder="Priorità" value={gwForm.priority ?? 1} onChange={(e) => setGwForm({ ...gwForm, priority: Number(e.target.value) })} />
                                     <input type="number" className="form-input" placeholder="Timeout ms" value={gwForm.timeout_ms ?? 30000} onChange={(e) => setGwForm({ ...gwForm, timeout_ms: Number(e.target.value) })} />
                                     <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.85rem' }}>
@@ -1482,7 +1703,9 @@ const Settings: FC = () => {
                                         Usa anonymizer
                                     </label>
                                     <div style={{ gridColumn: 'span 2', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                                        {getGatewayConnectionMethod(gwForm) === 'openrouter'
+                                        {getGatewayConnectionMethod(gwForm) === 'copilot_cli'
+                                            ? 'Usa la sessione Copilot app collegata tramite tenderwriter_copilot_bridge_connect. Non inserire API key o token; collega la sessione nel riquadro dedicato.'
+                                            : getGatewayConnectionMethod(gwForm) === 'openrouter'
                                             ? 'Per OpenRouter puoi usare `https://openrouter.ai/api/v1` oppure l\'endpoint completo `https://openrouter.ai/api/v1/chat/completions`; il valore viene mantenuto come inserito. Seleziona il modello e inserisci la API key.'
                                             : 'Il metodo attuale usa il flusso llama.cpp esistente, ma accetta anche endpoint OpenAI-compatible di LM Studio come `http://127.0.0.1:1234/v1/chat/completions`. Se il backend gira in Docker, gli indirizzi `localhost/127.0.0.1` vengono raggiunti automaticamente via `host.docker.internal`. La API key resta opzionale.'}
                                     </div>

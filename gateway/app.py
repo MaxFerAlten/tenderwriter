@@ -61,6 +61,10 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = Field(
         default=None, description="API key used when tender_cloud_provider=anthropic."
     )
+    copilot_cli_secret: str | None = Field(
+        default=None,
+        description="Shared local secret for the host Copilot CLI bridge.",
+    )
     gateway_timeout: float = Field(
         default=1200.0,
         validation_alias=AliasChoices("GATEWAY_TIMEOUT", "GATEWAY_GATEWAY_TIMEOUT"),
@@ -328,7 +332,7 @@ def _should_try_next_candidate(
     if status_code in {502, 503, 504}:
         return True
 
-    if provider in {"openrouter", "openai", "anthropic"} and status_code in {400, 401, 403, 429, 431}:
+    if provider in {"openrouter", "openai", "anthropic", "copilot"} and status_code in {400, 401, 403, 429, 431}:
         return True
 
     if provider == "llama" and llama_mode in {"openai_chat", "openai_completion"} and status_code in {400, 401, 403, 429, 431}:
@@ -377,7 +381,16 @@ async def _proxy_request(
         )
         outbound_headers = dict(headers)
         outbound_headers.pop("content-length", None)
-        if api_key:
+        if provider == "copilot":
+            bridge_secret = candidate.get("bridge_secret")
+            if not bridge_secret:
+                return Response(
+                    content=b"Copilot host bridge is not configured.",
+                    status_code=503,
+                    media_type="text/plain",
+                )
+            outbound_headers["authorization"] = f"Bearer {bridge_secret}"
+        elif api_key:
             outbound_headers["authorization"] = f"Bearer {api_key}"
         request_body = body
         if provider == "openrouter" and path == "/completion":
@@ -622,8 +635,9 @@ def _make_app(route_kind: str) -> FastAPI:
                     "via_anonymizer": bool(t.get("use_anonymizer")) and settings.anonymizer_url is not None,
                     "anonymizer_url": settings.anonymizer_url,
                     "api_key": (t.get("api_key") or api_key),
+                    "bridge_secret": settings.copilot_cli_secret if provider == "copilot" else None,
                     "timeout_sec": max(5.0, float((t.get("timeout_ms") or 30000)) / 1000.0),
-                    "max_attempts": 2,
+                    "max_attempts": 1 if provider == "copilot" else 2,
                 })
             if cands:
                 return cands

@@ -17,7 +17,7 @@ def _normalize_source_type(value: str | None) -> str:
 
 HealthStatus = Literal["healthy"]
 ReadinessStatus = Literal["ready", "degraded"]
-StubStatus = Literal["accepted", "not_ready"]
+StubStatus = Literal["accepted", "not_ready", "ok"]
 HealthClass = Literal["green", "amber", "red", "unknown"]
 DataSourceType = Literal["observed", "inferred", "reconstructed", "unknown"]
 DataProvenance = Literal["observed", "measured", "inferred", "reconstructed", "unknown"]

@@ -4,8 +4,8 @@ TenderWriter — Document Ingestion Pipeline
 Processes uploaded documents (PDF, DOCX, PPTX) through:
 1. Parsing (extract text, tables, metadata)
 2. Chunking (semantic or fixed-size)
-3. Embedding + vector indexing (Qdrant)
-4. BM25 indexing (sparse retriever)
+3. Dense/sparse or lexical-only indexing
+4. BM25 index refresh
 5. Entity extraction + knowledge graph building (Neo4j)
 """
 
@@ -17,13 +17,16 @@ import os
 import re
 import unicodedata
 from importlib import import_module
+from typing import Literal
 
 import structlog
 
 from app.config import settings
 from app.ingestion.document_quality import document_quality_metadata
+from app.rag.chunker import ChunkingMode
 
 logger = structlog.get_logger()
+IndexingMode = Literal["hybrid", "lexical_only"]
 
 
 class DocumentParsingError(RuntimeError):
@@ -270,6 +273,29 @@ _PROCEDURE_HEADING_RE = re.compile(
 _PROCEDURE_CODE_RE = re.compile(r"\b\d{5,}/\d{4}\b")
 
 
+def chunking_mode_for_provider(provider: str | None) -> ChunkingMode:
+    return "deterministic" if (provider or "").strip().lower() == "copilot" else "semantic"
+
+
+def indexing_mode_for_provider(provider: str | None) -> IndexingMode:
+    return "lexical_only" if (provider or "").strip().lower() == "copilot" else "hybrid"
+
+
+async def resolve_ingestion_modes(db) -> tuple[ChunkingMode, IndexingMode]:
+    """Resolve segmentation and indexing from the active Tender Gateway target."""
+    from app.privacy_policy import resolve_effective_privacy_policy
+
+    policy = await resolve_effective_privacy_policy(db, route_key="tender")
+    provider = policy.target_provider
+    return chunking_mode_for_provider(provider), indexing_mode_for_provider(provider)
+
+
+async def resolve_ingestion_chunking_mode(db) -> ChunkingMode:
+    """Use deterministic segmentation for an active Copilot tender target."""
+    chunking_mode, _ = await resolve_ingestion_modes(db)
+    return chunking_mode
+
+
 class IngestionPipeline:
     """
     Orchestrates the full document ingestion pipeline.
@@ -278,15 +304,49 @@ class IngestionPipeline:
     indexes embeddings, and builds knowledge graph entities.
     """
 
-    def __init__(self, rag_engine):
+    def __init__(
+        self,
+        rag_engine,
+        *,
+        chunking_mode: ChunkingMode = "semantic",
+        indexing_mode: IndexingMode = "hybrid",
+        db_session=None,
+    ):
         """
         Args:
             rag_engine: Reference to the HybridRAGEngine for accessing
                         chunker, embedder, retrievers, etc.
+            chunking_mode: Chunk segmentation strategy for this ingestion run.
+            indexing_mode: Retrieval storage strategy for this ingestion run.
+            db_session: Active async session for persistent lexical-only indexing.
         """
+        if chunking_mode not in {"semantic", "deterministic"}:
+            raise ValueError(f"Unsupported chunking mode: {chunking_mode}")
+        if indexing_mode not in {"hybrid", "lexical_only"}:
+            raise ValueError(f"Unsupported indexing mode: {indexing_mode}")
+        if indexing_mode == "lexical_only" and chunking_mode != "deterministic":
+            raise ValueError("Lexical-only indexing requires deterministic chunking.")
         self.rag_engine = rag_engine
         self.parse_warnings: list[dict[str, object]] = []
         self.parse_stats: dict[str, object] = {}
+        self.chunking_mode = chunking_mode
+        self.indexing_mode = indexing_mode
+        self.db_session = db_session
+
+    async def _index_chunks(self, chunks):
+        indexer = getattr(self.rag_engine, "index_chunks_for_mode", None)
+        if indexer is not None:
+            return await indexer(
+                chunks,
+                indexing_mode=self.indexing_mode,
+                db_session=self.db_session,
+            )
+        if self.indexing_mode == "lexical_only":
+            raise RuntimeError("RAG engine does not support lexical-only chunk indexing.")
+
+        from fastapi.concurrency import run_in_threadpool
+
+        return await run_in_threadpool(self.rag_engine.index_chunks, chunks)
 
     async def ingest_file(
         self,
@@ -422,7 +482,7 @@ class IngestionPipeline:
             progress_callback,
             stage="chunking",
             status="started",
-            detail="Chunking parsed content for retrieval and indexing.",
+            detail=f"Chunking parsed content using {self.chunking_mode} mode.",
         )
         chunk_inputs = self._build_chunk_inputs(
             elements,
@@ -433,7 +493,7 @@ class IngestionPipeline:
             fallback_text=full_text,
         )
         batch_chunker = getattr(self.rag_engine, "chunk_and_embed_batch", None)
-        if callable(batch_chunker):
+        if self.chunking_mode == "semantic" and callable(batch_chunker):
             chunks = await run_in_threadpool(batch_chunker, chunk_inputs)
         else:
             chunks = []
@@ -442,6 +502,7 @@ class IngestionPipeline:
                     self.rag_engine.chunk_and_embed,
                     chunk_text,
                     chunk_meta,
+                    chunking_mode=self.chunking_mode,
                 )
                 chunks.extend(chunk_batch)
 
@@ -455,32 +516,32 @@ class IngestionPipeline:
             stats={
                 "chunk_inputs": len(chunk_inputs),
                 "chunks_created": len(chunks),
+                "chunking_mode": self.chunking_mode,
             },
         )
 
-        # Step 4: Index chunks (dense + sparse)
+        # Step 4: Index chunks using the provider-selected retrieval store.
         point_ids = []
         if chunks:
             await self._emit_progress(
                 progress_callback,
                 stage="index_qdrant",
                 status="started",
-                detail="Indexing chunks into dense and sparse retrieval stores.",
+                detail=f"Indexing chunks with {self.indexing_mode} retrieval.",
             )
-            # Scoped by doc_type: assumes Document.doc_type is immutable after
-            # creation; changing it without a scoped delete would orphan chunks.
             delete_existing = getattr(self.rag_engine, "delete_document_chunks", None)
             if callable(delete_existing):
                 await run_in_threadpool(delete_existing, document_id, "documents", doc_type)
-            point_ids = await run_in_threadpool(self.rag_engine.index_chunks, chunks)
+            point_ids = await self._index_chunks(chunks)
             await self._emit_progress(
                 progress_callback,
                 stage="index_qdrant",
                 status="completed",
-                detail="Vector and sparse indexing completed.",
+                detail=f"{self.indexing_mode.replace('_', ' ').title()} indexing completed.",
                 stats={
                     "chunks_indexed": len(chunks),
                     "points_indexed": len(point_ids),
+                    "indexing_mode": self.indexing_mode,
                 },
             )
         else:
@@ -993,24 +1054,28 @@ Return as JSON:
             },
         )
 
-        chunks = await run_in_threadpool(self.rag_engine.chunk_and_embed, text, chunk_meta)
+        chunks = await run_in_threadpool(
+            self.rag_engine.chunk_and_embed,
+            text,
+            chunk_meta,
+            chunking_mode=self.chunking_mode,
+        )
         for chunk_index, chunk in enumerate(chunks):
             chunk.metadata.chunk_index = chunk_index
-
         point_ids: list[str] = []
         if chunks:
-            # Embed first, then swap: if embedding fails the previous version
-            # stays searchable. Only an index_chunks failure can now lose it.
             delete_existing = getattr(self.rag_engine, "delete_document_chunks", None)
             if callable(delete_existing):
                 await run_in_threadpool(delete_existing, document_id, "documents", doc_type)
-            point_ids = await run_in_threadpool(self.rag_engine.index_chunks, chunks)
+            point_ids = await self._index_chunks(chunks)
 
         return {
             "status": "completed",
             "chunks": len(chunks),
             "entities": 0,
             "point_ids": point_ids,
+            "chunking_mode": self.chunking_mode,
+            "indexing_mode": self.indexing_mode,
         }
 
     def _build_chunk_metadata(

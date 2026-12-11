@@ -14,6 +14,7 @@ router = APIRouter()
 CONNECTION_METHOD_TO_PROVIDER = {
     "llama_cpp": "llama",
     "openrouter": "openrouter",
+    "copilot_cli": "copilot",
 }
 
 
@@ -141,7 +142,7 @@ class LLMSettingsOut(LLMSettingsPayload):
 
 
 class TargetCreate(BaseModel):
-    route_key: str = Field(pattern="^(tender|opencode)$")
+    route_key: str = Field(pattern="^(tender|global|opencode)$")
     target_kind: str = Field(default="docker")
     connection_method: str = Field(default="llama_cpp")
     provider: str = Field(default="llama")
@@ -156,7 +157,7 @@ class TargetCreate(BaseModel):
 
 
 class TargetUpdate(TargetCreate):
-    route_key: str | None = Field(None, pattern="^(tender|opencode)$")
+    route_key: str | None = Field(None, pattern="^(tender|global|opencode)$")
     enabled: bool | None = None
     priority: int | None = None
     timeout_ms: int | None = None

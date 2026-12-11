@@ -152,6 +152,8 @@ def _load_engine_module():
         qdrant_host="localhost",
         qdrant_port=6333,
         neo4j_uri="bolt://localhost:7687",
+        database_url="postgresql+asyncpg://tester:securepass@localhost:5432/tenderwriter",
+        app_debug=False,
         chunk_min_size=100,
         chunk_max_size=400,
         llama_server_url="http://llama.test",
@@ -176,13 +178,14 @@ def _load_engine_module():
     fake_chunker.SemanticChunker = _FakeSemanticChunker
     fake_chunker.ChunkMetadata = _FakeChunkMetadata
     fake_chunker.TextChunk = _FakeTextChunk
+    fake_chunker.ChunkingMode = str
 
     fake_dense = ModuleType("app.rag.dense_retriever")
 
     class _FakeDenseRetriever:
         last_instance = None
 
-        def __init__(self, embedder):
+        def __init__(self, embedder=None):
             self.embedder = embedder
             self.client = None
             self.load_calls: list[str] = []
@@ -190,6 +193,13 @@ def _load_engine_module():
 
         async def initialize(self):
             self.client = object()
+
+        def collection_exists(self, collection: str = "documents"):
+            del collection
+            return True
+
+        def set_lexical_document_keys(self, document_keys: set[str]):
+            self.lexical_document_keys = document_keys
 
         def load_persisted_chunks(self, collection: str = "documents"):
             self.load_calls.append(collection)
@@ -707,16 +717,32 @@ def test_hybrid_rag_initialization_rebuilds_sparse_index() -> None:
     engine_module = _load_engine_module()
     engine = engine_module.HybridRAGEngine()
 
-    asyncio.run(engine.initialize())
+    class _FakeDbSession:
+        async def execute(self, statement):
+            del statement
+            return SimpleNamespace(scalars=lambda: iter(()))
+
+    asyncio.run(engine.initialize(db_session=_FakeDbSession()))
 
     assert engine._initialized is True
+    assert engine.embedder is None
     assert engine.dense_retriever.load_calls == ["documents"]
     assert engine.sparse_retriever.build_index_calls == [
         (
             ["Dense payload chunk A", "Dense payload chunk B"],
             [
-                {"document_id": 10, "source_file": "a.pdf"},
-                {"document_id": 11, "source_file": "b.pdf"},
+                {
+                    "document_id": 10,
+                    "source_file": "a.pdf",
+                    "document_key": "unknown:10",
+                    "retrieval_mode": "hybrid",
+                },
+                {
+                    "document_id": 11,
+                    "source_file": "b.pdf",
+                    "document_key": "unknown:11",
+                    "retrieval_mode": "hybrid",
+                },
             ],
         )
     ]

@@ -32,8 +32,11 @@ docker compose --profile keycloak up -d
 
 Rebuild after code changes:
 ```bash
-docker compose build backend && docker compose up -d backend
-docker compose build frontend && docker compose up -d frontend
+# The Windows helper forwards BUILD_CA_CERT_FILE or NODE_EXTRA_CA_CERTS to BuildKit.
+build_services.bat backend
+docker compose up -d backend
+build_services.bat frontend
+docker compose up -d frontend
 ```
 
 ## Tests & checks

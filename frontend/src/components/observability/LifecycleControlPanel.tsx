@@ -178,7 +178,7 @@ export default function LifecycleControlPanel({ tender, tenderDetail, analytical
                 </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 20rem), 1fr))', gap: '1rem' }}>
                 <SectionCard title="Decision and planning" subtitle="Drive S1, S2 and S3 with canonical lifecycle events.">
                     <label style={labelStyle}>Decision<select value={decisionForm.decision} onChange={(event) => setDecisionForm((current) => ({ ...current, decision: event.target.value }))} style={inputStyle}><option value="go">Go</option><option value="no_bid">No Bid</option></select></label>
                     <label style={labelStyle}>Reason code<input value={decisionForm.reason_code} onChange={(event) => setDecisionForm((current) => ({ ...current, reason_code: event.target.value }))} style={inputStyle} placeholder="strategic_fit" /></label>

@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 FROM python:3.11-slim
 
 WORKDIR /app
@@ -11,11 +12,19 @@ ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu
 ARG EMBEDDING_MODEL=BAAI/bge-base-en-v1.5
 ARG SPACY_MODEL=it_core_news_sm
 ARG PRELOAD_INGESTION_MODELS=false
-ENV HF_HOME=/opt/huggingface
+ARG BUILD_CA_CERT_ENABLED=false
+
+ENV REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt \
+    CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
+    HF_HOME=/opt/huggingface \
+    HF_HUB_CACHE=/opt/huggingface/hub \
+    HF_HUB_OFFLINE=0
 
 # System dependencies for WeasyPrint and unstructured
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
+    ca-certificates \
     libpango-1.0-0 \
     libpangocairo-1.0-0 \
     libgdk-pixbuf-2.0-0 \
@@ -29,9 +38,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
+# Trust an optional host-provided root CA without baking it into build arguments or logs.
+RUN --mount=type=secret,id=build-root-ca,target=/run/secrets/build-root-ca,required=false \
+    if [ "$BUILD_CA_CERT_ENABLED" = "true" ]; then \
+        if [ ! -s /run/secrets/build-root-ca ] || ! grep -q '^-----BEGIN CERTIFICATE-----' /run/secrets/build-root-ca; then \
+            echo "BUILD_CA_CERT_FILE must contain a PEM certificate." >&2; \
+            exit 1; \
+        fi; \
+        install -m 0644 /run/secrets/build-root-ca /usr/local/share/ca-certificates/build-root-ca.crt && \
+        update-ca-certificates; \
+    fi
+
 # Preinstall PyTorch for the chosen flavor so sentence-transformers does not
 # pull CUDA wheels. The dedicated ingestion worker overrides these CPU defaults.
-RUN pip install --no-cache-dir \
+RUN printf 'torch==%s+%s\ntorchvision==%s+%s\n' \
+        "${TORCH_VERSION}" "${TORCH_FLAVOR}" \
+        "${TORCHVISION_VERSION}" "${TORCH_FLAVOR}" \
+        > /tmp/torch-constraints.txt \
+    && pip install --no-cache-dir \
+    --cert /etc/ssl/certs/ca-certificates.crt \
     --index-url ${TORCH_INDEX_URL} \
     --extra-index-url https://pypi.org/simple \
     torch==${TORCH_VERSION}+${TORCH_FLAVOR} \
@@ -40,9 +65,8 @@ RUN pip install --no-cache-dir \
 # Install Python dependencies. The constraint file stops the resolver from
 # replacing the preinstalled torch flavor with the default CUDA wheels.
 COPY pyproject.toml .
-RUN printf 'torch==%s\ntorchvision==%s\n' "${TORCH_VERSION}" "${TORCHVISION_VERSION}" \
-        > /tmp/torch-constraints.txt \
-    && PIP_CONSTRAINT=/tmp/torch-constraints.txt pip install --no-cache-dir \
+RUN PIP_CONSTRAINT=/tmp/torch-constraints.txt pip install --no-cache-dir \
+        --cert /etc/ssl/certs/ca-certificates.crt \
         --extra-index-url ${TORCH_INDEX_URL} -e .
 
 # Cache models only in the GPU ingestion image so other services stay smaller.

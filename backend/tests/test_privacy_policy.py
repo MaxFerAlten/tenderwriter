@@ -47,6 +47,39 @@ class _FakeDb:
 
 
 class PrivacyPolicyResolverTests(unittest.IsolatedAsyncioTestCase):
+    async def test_global_copilot_target_is_selected_for_global_search(self) -> None:
+        db = _FakeDb(
+            settings_row=AppSettings(
+                data={
+                    "anonymizer_enabled": False,
+                    "anonymizer_policy": {"default": {"mode": "internal_only"}},
+                }
+            ),
+            targets=[
+                AIGatewayTarget(
+                    id=19,
+                    route_key="global",
+                    target_kind="docker",
+                    provider="copilot",
+                    connection_method="copilot_cli",
+                    base_url="http://host.docker.internal:8091",
+                    model_name="auto",
+                    enabled=True,
+                    priority=1,
+                    timeout_ms=120000,
+                    use_anonymizer=False,
+                )
+            ],
+        )
+
+        policy = await resolve_effective_privacy_policy(db, route_key="global")
+
+        self.assertEqual(policy.target_id, 19)
+        self.assertEqual(policy.route_key, "global")
+        self.assertEqual(policy.target_provider, "copilot")
+        self.assertEqual(policy.target_base_url, "http://host.docker.internal:8091")
+        self.assertFalse(policy.anonymizer_enabled)
+
     async def test_external_target_is_selected_when_policy_allows_anonymized_external(self) -> None:
         db = _FakeDb(
             settings_row=AppSettings(

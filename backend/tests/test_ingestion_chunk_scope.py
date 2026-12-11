@@ -55,8 +55,10 @@ except ImportError:
 
         return decorator
 
-    def _field(default=None, **kwargs):
+    def _field(*, default=None, default_factory=None, **kwargs):
         del kwargs
+        if default_factory is not None:
+            return default_factory()
         return default
 
     fake_pydantic.model_validator = _model_validator
@@ -131,14 +133,31 @@ class _CapturingRagEngine:
     def __init__(self) -> None:
         self.generator = None
         self.chunk_calls: list[tuple[str, ChunkMetadata]] = []
+        self.chunk_modes: list[str] = []
         self.index_calls: list[list[TextChunk]] = []
+        self.index_modes: list[str] = []
 
-    def chunk_and_embed(self, text: str, metadata: ChunkMetadata) -> list[TextChunk]:
+    def chunk_and_embed(
+        self,
+        text: str,
+        metadata: ChunkMetadata,
+        *,
+        chunking_mode: str = "semantic",
+    ) -> list[TextChunk]:
         self.chunk_calls.append((text, metadata))
+        self.chunk_modes.append(chunking_mode)
         return [TextChunk(text=text, metadata=metadata)]
 
-    def index_chunks(self, chunks: list[TextChunk]) -> list[str]:
+    async def index_chunks_for_mode(
+        self,
+        chunks: list[TextChunk],
+        *,
+        indexing_mode: str,
+        db_session=None,
+    ) -> list[str]:
+        del db_session
         self.index_calls.append(chunks)
+        self.index_modes.append(indexing_mode)
         return [f"point-{index}" for index, _ in enumerate(chunks)]
 
 
@@ -152,6 +171,27 @@ class IngestionChunkScopeTests(unittest.IsolatedAsyncioTestCase):
         )
         extractor_patch.start()
         self.addCleanup(extractor_patch.stop)
+
+    async def test_copilot_mode_is_passed_to_deterministic_chunking(self) -> None:
+        rag_engine = _CapturingRagEngine()
+        pipeline = IngestionPipeline(
+            rag_engine,
+            chunking_mode="deterministic",
+            indexing_mode="lexical_only",
+        )
+        elements = [
+            {"type": "Text", "text": "First sentence. Second sentence.", "metadata": {}},
+        ]
+
+        with patch.object(pipeline, "_parse_document", return_value=elements):
+            await pipeline.ingest_file(
+                file_path="/tmp/copilot-tender.pdf",
+                document_id=26,
+                doc_type="general",
+            )
+
+        self.assertEqual(rag_engine.chunk_modes, ["deterministic"])
+        self.assertEqual(rag_engine.index_modes, ["lexical_only"])
 
     async def test_ingest_file_groups_chunks_by_page_and_preserves_scope_metadata(self) -> None:
         rag_engine = _CapturingRagEngine()
@@ -184,6 +224,7 @@ class IngestionChunkScopeTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(stats["chunks"], 2)
         self.assertEqual(len(rag_engine.chunk_calls), 2)
+        self.assertEqual(rag_engine.chunk_modes, ["semantic", "semantic"])
 
         first_text, first_meta = rag_engine.chunk_calls[0]
         second_text, second_meta = rag_engine.chunk_calls[1]

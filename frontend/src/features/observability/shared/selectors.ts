@@ -1,4 +1,23 @@
-import type { KpiAnalysisMetadata, KpiBottleneckItem, KpiScore, KpiTenderSnapshot, Tender } from '../../../api/client';
+import type {
+    KpiAnalysisMetadata,
+    KpiBottleneckItem,
+    KpiScore,
+    KpiServiceResponse,
+    KpiTenderSnapshot,
+    Tender,
+} from '../../../api/client';
+
+export function isKpiPayloadDegraded(payload: KpiServiceResponse | null | undefined): boolean {
+    return payload?.degraded === true || payload?.status === 'degraded';
+}
+
+export function isKpiPayloadUnavailable(payload: KpiServiceResponse | null | undefined): boolean {
+    return payload == null || isKpiPayloadDegraded(payload) || payload.status === 'not_ready';
+}
+
+export function kpiPayloadReason(payload: KpiServiceResponse | null | undefined): string | null {
+    return payload?.degraded_reason || payload?.error_message || null;
+}
 
 export function riskCount(items: KpiBottleneckItem[], health: string): number {
     return items.filter((item) => item.health === health).length;

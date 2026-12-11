@@ -783,6 +783,26 @@ class Chunk(Base):
     document = relationship("Document", back_populates="chunks")
 
 
+class RagLexicalChunk(Base):
+    __tablename__ = "rag_lexical_chunks"
+    __table_args__ = (
+        UniqueConstraint(
+            "collection_name",
+            "document_key",
+            "chunk_index",
+            name="uq_rag_lexical_chunks_document_chunk",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    collection_name = Column(String(100), nullable=False, default="documents", index=True)
+    document_key = Column(String(512), nullable=False)
+    text = Column(Text, nullable=False)
+    chunk_index = Column(Integer, nullable=False)
+    metadata_json = Column(JSONB, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
 class TenderPermission(Base):
     """Granular per-tender access control."""
 

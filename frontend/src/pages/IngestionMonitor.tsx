@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
     Activity,
     FileText,
@@ -7,6 +7,7 @@ import {
     Search,
     Loader2,
     RefreshCw,
+    RotateCcw,
     ChevronDown,
     ChevronUp
 } from 'lucide-react';
@@ -96,6 +97,12 @@ export default function IngestionMonitor() {
     const [statusFilter, setStatusFilter] = useState<string | undefined>(undefined);
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedIngestion, setSelectedIngestion] = useState<IngestionMonitorRecord | null>(null);
+    const [retryingId, setRetryingId] = useState<number | null>(null);
+    const [retryFeedback, setRetryFeedback] = useState<{
+        type: 'success' | 'error';
+        message: string;
+    } | null>(null);
+    const retryingDocuments = useRef(new Set<number>());
 
     const loadData = async (isRefresh = false) => {
         try {
@@ -109,11 +116,39 @@ export default function IngestionMonitor() {
 
             setIngestions(records);
             setStats(statistics);
+            return true;
         } catch (err) {
             console.error('Failed to load ingestion data', err);
+            return false;
         } finally {
             setLoading(false);
             setRefreshing(false);
+        }
+    };
+
+    const retryIngestion = async (documentId: number) => {
+        if (retryingDocuments.current.has(documentId)) return;
+
+        retryingDocuments.current.add(documentId);
+        setRetryingId(documentId);
+        setRetryFeedback(null);
+        try {
+            await ingestionApi.retry(documentId);
+            const refreshed = await loadData(true);
+            setRetryFeedback({
+                type: 'success',
+                message: refreshed
+                    ? 'Nuovo tentativo accodato.'
+                    : 'Nuovo tentativo accodato; aggiornamento dello stato non riuscito.',
+            });
+        } catch {
+            setRetryFeedback({
+                type: 'error',
+                message: 'Impossibile accodare il nuovo tentativo. Aggiorna la pagina e riprova.',
+            });
+        } finally {
+            retryingDocuments.current.delete(documentId);
+            setRetryingId(null);
         }
     };
 
@@ -154,6 +189,23 @@ export default function IngestionMonitor() {
                     Refresh
                 </button>
             </div>
+
+            {retryFeedback && (
+                <div
+                    role={retryFeedback.type === 'error' ? 'alert' : 'status'}
+                    aria-live={retryFeedback.type === 'error' ? 'assertive' : 'polite'}
+                    style={{
+                        marginBottom: '1rem',
+                        padding: '0.75rem 1rem',
+                        borderRadius: '8px',
+                        border: `1px solid ${retryFeedback.type === 'error' ? 'rgba(239, 68, 68, 0.35)' : 'rgba(16, 185, 129, 0.35)'}`,
+                        background: retryFeedback.type === 'error' ? 'rgba(239, 68, 68, 0.08)' : 'rgba(16, 185, 129, 0.08)',
+                        color: retryFeedback.type === 'error' ? '#ef4444' : '#10b981',
+                    }}
+                >
+                    {retryFeedback.message}
+                </div>
+            )}
 
             {/* Stats Cards */}
             {stats && (
@@ -271,10 +323,12 @@ export default function IngestionMonitor() {
                                                 <div style={{ width: '100%', height: '6px', background: 'rgba(255,255,255,0.05)', borderRadius: '3px', overflow: 'hidden' }}>
                                                     <div 
                                                         style={{ 
-                                                            width: `${ing.progress}%`, 
+                                                            width: '100%',
                                                             height: '100%', 
                                                             background: getStatusColor(ing.status),
-                                                            transition: 'width 0.4s ease'
+                                                            transform: `scaleX(${Math.max(0, Math.min(100, ing.progress)) / 100})`,
+                                                            transformOrigin: 'left center',
+                                                            transition: 'transform 0.4s ease'
                                                         }} 
                                                     />
                                                 </div>
@@ -295,19 +349,47 @@ export default function IngestionMonitor() {
                                             })}
                                         </td>
                                         <td style={{ textAlign: 'right', paddingRight: '1rem' }}>
-                                            <button className="btn btn-ghost btn-sm">
-                                                {selectedIngestion?.id === ing.id ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                                            </button>
+                                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.35rem' }}>
+                                                {ing.status === 'failed' && (
+                                                    <button
+                                                        className="btn btn-ghost btn-sm"
+                                                        type="button"
+                                                        aria-label={`Riprova ingestion per ${ing.filename}`}
+                                                        title="Riprova ingestion"
+                                                        disabled={retryingDocuments.current.size > 0}
+                                                        onClick={(event) => {
+                                                            event.stopPropagation();
+                                                            void retryIngestion(ing.id);
+                                                        }}
+                                                    >
+                                                        {retryingId === ing.id
+                                                            ? <Loader2 size={16} className="spin" />
+                                                            : <RotateCcw size={16} />}
+                                                        <span>Riprova</span>
+                                                    </button>
+                                                )}
+                                                <button
+                                                    className="btn btn-ghost btn-sm"
+                                                    type="button"
+                                                    aria-label={selectedIngestion?.id === ing.id ? 'Nascondi dettagli' : 'Mostra dettagli'}
+                                                    onClick={(event) => {
+                                                        event.stopPropagation();
+                                                        setSelectedIngestion(selectedIngestion?.id === ing.id ? null : ing);
+                                                    }}
+                                                >
+                                                    {selectedIngestion?.id === ing.id ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                                                </button>
+                                            </div>
                                         </td>
                                     </tr>
                                     <AnimatePresence>
                                         {selectedIngestion?.id === ing.id && (
                                             <motion.tr
                                                 initial={{ opacity: 0, height: 0 }}
-                                                animate={{ opacity: 1, height: 'auto' }}
-                                                exit={{ opacity: 0, height: 0 }}
+                                                animate={{ opacity: 1 }}
+                                                exit={{ opacity: 0 }}
                                             >
-                                                <td colSpan={5} style={{ padding: '1.5rem', background: 'rgba(0,0,0,0.2)', borderLeft: `4px solid ${getStatusColor(ing.status)}` }}>
+                                                <td colSpan={5} style={{ padding: '1.5rem', background: 'rgba(0,0,0,0.2)', borderLeft: `1px solid ${getStatusColor(ing.status)}` }}>
                                                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '2rem' }}>
                                                         <div>
                                                             <h4 style={{ marginBottom: '1rem', fontSize: '0.9rem', color: 'var(--text-muted)' }}>Ingestion Details</h4>

@@ -8,7 +8,12 @@ import {
     type KpiPortfolioOverview,
     type Tender,
 } from '../../../api/client';
-import { resolvePreferredTenderId } from '../shared';
+import {
+    isKpiPayloadDegraded,
+    isKpiPayloadUnavailable,
+    kpiPayloadReason,
+    resolvePreferredTenderId,
+} from '../shared';
 
 export interface UseObservabilityPortfolioResult {
     overview: KpiPortfolioOverview | null;
@@ -20,6 +25,10 @@ export interface UseObservabilityPortfolioResult {
     isLoading: boolean;
     isRefreshing: boolean;
     isPortfolioResyncing: boolean;
+    isKpiUnavailable: boolean;
+    isKpiDegraded: boolean;
+    hasKnownBottlenecks: boolean;
+    degradedReason: string | null;
     error: string | null;
     actionNotice: string | null;
     loadPortfolio: (refresh?: boolean) => Promise<number | null>;
@@ -35,6 +44,10 @@ export function useObservabilityPortfolio(): UseObservabilityPortfolioResult {
     const [isLoading, setIsLoading] = useState(true);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [isPortfolioResyncing, setIsPortfolioResyncing] = useState(false);
+    const [isKpiUnavailable, setIsKpiUnavailable] = useState(false);
+    const [isKpiDegraded, setIsKpiDegraded] = useState(false);
+    const [hasKnownBottlenecks, setHasKnownBottlenecks] = useState(false);
+    const [degradedReason, setDegradedReason] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [actionNotice, setActionNotice] = useState<string | null>(null);
     const portfolioRequestIdRef = useRef(0);
@@ -60,9 +73,35 @@ export function useObservabilityPortfolio(): UseObservabilityPortfolioResult {
                 return null;
             }
 
-            setOverview(overviewResponse);
-            setBottlenecks(bottlenecksResponse.items);
-            setPortfolioIntelligence(intelligenceResponse);
+            const kpiResponses = [overviewResponse, bottlenecksResponse, intelligenceResponse];
+            const unavailable = kpiResponses.some(isKpiPayloadUnavailable);
+            const degraded = kpiResponses.some(isKpiPayloadDegraded);
+            const reason = kpiResponses.map(kpiPayloadReason).find(Boolean) || null;
+
+            setIsKpiUnavailable(unavailable);
+            setIsKpiDegraded(degraded);
+            setDegradedReason(reason);
+
+            setOverview((current) => (
+                isKpiPayloadUnavailable(overviewResponse)
+                && current
+                && !isKpiPayloadUnavailable(current)
+                    ? current
+                    : overviewResponse
+            ));
+            if (!isKpiPayloadUnavailable(bottlenecksResponse)) {
+                setBottlenecks(bottlenecksResponse.items);
+                setHasKnownBottlenecks(true);
+            } else if (!hasKnownBottlenecks) {
+                setBottlenecks(bottlenecksResponse.items);
+            }
+            setPortfolioIntelligence((current) => (
+                isKpiPayloadUnavailable(intelligenceResponse)
+                && current
+                && !isKpiPayloadUnavailable(current)
+                    ? current
+                    : intelligenceResponse
+            ));
             setTenders(tendersResponse.items);
 
             let nextSelectedTenderId: number | null = null;
@@ -80,7 +119,11 @@ export function useObservabilityPortfolio(): UseObservabilityPortfolioResult {
             if (requestId !== portfolioRequestIdRef.current) {
                 return null;
             }
-            setError(loadError instanceof Error ? loadError.message : 'Failed to load KPI observability.');
+            const message = loadError instanceof Error ? loadError.message : 'Failed to load KPI observability.';
+            setError(message);
+            setIsKpiUnavailable(true);
+            setIsKpiDegraded(true);
+            setDegradedReason(message);
             return null;
         } finally {
             if (requestId === portfolioRequestIdRef.current) {
@@ -127,6 +170,10 @@ export function useObservabilityPortfolio(): UseObservabilityPortfolioResult {
         isLoading,
         isRefreshing,
         isPortfolioResyncing,
+        isKpiUnavailable,
+        isKpiDegraded,
+        hasKnownBottlenecks,
+        degradedReason,
         error,
         actionNotice,
         loadPortfolio,
