@@ -1,4 +1,4 @@
-import type { RAGQueryRequest, RAGRouteKey } from '../api/client';
+import type { RAGContextMode, RAGQueryRequest, RAGRouteKey } from '../api/client';
 
 export interface SearchScope {
     route_key: RAGRouteKey;
@@ -23,6 +23,8 @@ export interface SearchSettingsState {
     saveHistory: boolean;
     retrievers: Record<RetrieverKey, boolean>;
     fusionWeights: Record<RetrieverKey, number>;
+    documentId: number | null;
+    contextMode: RAGContextMode;
 }
 
 export const DEFAULT_SEARCH_SETTINGS: SearchSettingsState = {
@@ -42,6 +44,8 @@ export const DEFAULT_SEARCH_SETTINGS: SearchSettingsState = {
         sparse: 0.3,
         graph: 1.5,
     },
+    documentId: null,
+    contextMode: 'chunks',
 };
 
 const PRESET_CONFIGS: Record<BuiltInSearchPreset, SearchSettingsState> = {
@@ -63,6 +67,8 @@ const PRESET_CONFIGS: Record<BuiltInSearchPreset, SearchSettingsState> = {
             sparse: 0.35,
             graph: 0.15,
         },
+        documentId: null,
+        contextMode: 'chunks',
     },
     exploratory: {
         preset: 'exploratory',
@@ -81,6 +87,8 @@ const PRESET_CONFIGS: Record<BuiltInSearchPreset, SearchSettingsState> = {
             sparse: 0.2,
             graph: 0.45,
         },
+        documentId: null,
+        contextMode: 'chunks',
     },
 };
 
@@ -134,6 +142,14 @@ export function normalizeSearchSettings(settings: SearchSettingsState): SearchSe
         next.fusionWeights[key] = Math.max(0.05, Math.min(1.5, Number(value.toFixed(2))));
     });
 
+    next.documentId = typeof next.documentId === 'number' && Number.isFinite(next.documentId)
+        ? Math.round(next.documentId)
+        : null;
+    next.contextMode = next.contextMode === 'full_document' ? 'full_document' : 'chunks';
+    if (next.contextMode === 'full_document' && next.documentId == null) {
+        next.contextMode = 'chunks';
+    }
+
     return next;
 }
 
@@ -165,6 +181,11 @@ export function buildRagSearchPayload(
         payload.retrieval_top_k = normalized.retrievalTopK;
     }
 
+    if (normalized.contextMode === 'full_document' && normalized.documentId != null) {
+        payload.document_id = normalized.documentId;
+        payload.context_mode = 'full_document';
+    }
+
     return payload;
 }
 
@@ -191,5 +212,8 @@ export function getSearchSettingsSummary(settings: SearchSettingsState): string[
         retrieverLabels,
         normalized.streamingEnabled ? 'Streaming on' : 'Streaming off',
         normalized.saveHistory ? 'History on' : 'History off',
+        ...(normalized.contextMode === 'full_document' && normalized.documentId != null
+            ? [`Documento #${normalized.documentId} intero`]
+            : []),
     ];
 }

@@ -850,6 +850,7 @@ export const ragApi = {
         streamRequest('/rag/query', { ...data, stream: true }, options),
     getHistory: () => request<{ id: number, query: string, response: string, created_at: string }[]>('/rag/history'),
     clearHistory: () => request<{ deleted: number }>('/rag/history', { method: 'DELETE' }),
+    listDocuments: () => request<RagDocumentSummary[]>('/rag/documents'),
     generateSection: (data: GenerateSectionRequest) =>
         request<RAGResponse>('/rag/generate-section', { method: 'POST', body: data }),
     complianceCheck: (data: ComplianceCheckRequest) =>
@@ -1645,6 +1646,16 @@ export interface ContentBlockCreate {
 }
 
 export type RAGRouteKey = 'tender' | 'global';
+export type RAGContextMode = 'chunks' | 'full_document';
+
+export interface RagDocumentSummary {
+    id: number;
+    filename: string;
+    doc_type: string | null;
+    tender_id: number | null;
+    chunk_count: number;
+    ingestion_status: string | null;
+}
 
 export interface RAGQueryRequest {
     query: string;
@@ -1667,6 +1678,8 @@ export interface RAGQueryRequest {
     };
     route_key?: RAGRouteKey;
     tender_id?: number | null;
+    document_id?: number | null;
+    context_mode?: RAGContextMode;
 }
 
 export interface GenerateSectionRequest {

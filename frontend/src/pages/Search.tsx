@@ -17,7 +17,7 @@ import {
     RotateCcw,
     X,
 } from 'lucide-react';
-import { ragApi, tenderApi, type RAGResponse, type Tender, type TenderScopeCandidate } from '../api/client';
+import { ragApi, tenderApi, type RAGResponse, type RagDocumentSummary, type Tender, type TenderScopeCandidate } from '../api/client';
 import {
     createSearchResultRevealState,
     finalizeSearchResults,
@@ -197,6 +197,7 @@ export default function RAGSearch() {
     const [error, setError] = useState<string | null>(null);
     const [history, setHistory] = useState<HistoryItem[]>([]);
     const [isClearingHistory, setIsClearingHistory] = useState(false);
+    const [ragDocuments, setRagDocuments] = useState<RagDocumentSummary[]>([]);
     const [searchSettings, setSearchSettings] = useState<SearchSettingsState>(() => cloneSearchSettings(DEFAULT_SEARCH_SETTINGS));
     const [draftSearchSettings, setDraftSearchSettings] = useState<SearchSettingsState>(() => cloneSearchSettings(DEFAULT_SEARCH_SETTINGS));
     const [showSettingsModal, setShowSettingsModal] = useState(false);
@@ -242,6 +243,15 @@ export default function RAGSearch() {
             setHistory(collapseDuplicateSearchHistory(data));
         } catch (e) {
             console.error('Failed to load history', e);
+        }
+    };
+
+    const loadRagDocuments = async () => {
+        try {
+            const data = await ragApi.listDocuments();
+            setRagDocuments(data);
+        } catch (e) {
+            console.error('Failed to load documents', e);
         }
     };
 
@@ -306,6 +316,9 @@ export default function RAGSearch() {
     const openSettingsModal = () => {
         setDraftSearchSettings(cloneSearchSettings(searchSettings));
         setShowSettingsModal(true);
+        if (ragDocuments.length === 0) {
+            void loadRagDocuments();
+        }
     };
 
     const closeSettingsModal = () => {
@@ -322,6 +335,8 @@ export default function RAGSearch() {
             ...getSearchPresetConfig(preset),
             saveHistory: current.saveHistory,
             streamingEnabled: current.streamingEnabled,
+            documentId: current.documentId,
+            contextMode: current.contextMode,
         }));
     };
 
@@ -935,6 +950,66 @@ export default function RAGSearch() {
                                         </div>
                                     </div>
 
+                                    <div className="card" style={{ padding: '1rem' }}>
+                                        <div style={{ marginBottom: '0.9rem' }}>
+                                            <h4 style={{ margin: 0, fontSize: '0.98rem' }}>Contesto documento</h4>
+                                            <p style={{ margin: '0.35rem 0 0 0', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+                                                Usa l&apos;intero PDF ingestito (ricostruito dai chunk in Markdown) come contesto per ricerca e riassunti, invece dei soli chunk estratti.
+                                            </p>
+                                        </div>
+                                        <div style={{ display: 'grid', gap: '0.9rem' }}>
+                                            <label style={{ display: 'grid', gap: '0.35rem' }}>
+                                                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>Documento</span>
+                                                <select
+                                                    data-testid="search-document-select"
+                                                    value={draftSearchSettings.documentId != null ? String(draftSearchSettings.documentId) : ''}
+                                                    onChange={(event) => setDraftSearchSettings((current) => ({
+                                                        ...current,
+                                                        preset: 'custom',
+                                                        documentId: event.target.value === '' ? null : Number(event.target.value),
+                                                    }))}
+                                                    style={{
+                                                        padding: '0.45rem 0.7rem',
+                                                        borderRadius: 8,
+                                                        border: '1px solid var(--border-color)',
+                                                        background: 'var(--bg-elevated, transparent)',
+                                                        color: 'var(--text-primary)',
+                                                        fontSize: '0.85rem',
+                                                    }}
+                                                >
+                                                    <option value="">— seleziona un documento —</option>
+                                                    {ragDocuments.map((doc) => (
+                                                        <option key={doc.id} value={String(doc.id)}>
+                                                            {doc.filename}{doc.tender_id != null ? ` (tender #${doc.tender_id})` : ' (libreria)'} · {doc.chunk_count} chunk
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </label>
+                                            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.9rem' }}>
+                                                <div>
+                                                    <div style={{ color: 'var(--text-primary)', fontWeight: 700 }}>Ricerca e riassunto sull&apos;intero documento</div>
+                                                    <div style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginTop: '0.25rem' }}>
+                                                        Richiede un documento selezionato. Il modello riceve il testo completo del file invece del retrieval per chunk.
+                                                    </div>
+                                                </div>
+                                                <input
+                                                    type="checkbox"
+                                                    checked={draftSearchSettings.contextMode === 'full_document'}
+                                                    onChange={(event) => setDraftSearchSettings((current) => ({
+                                                        ...current,
+                                                        preset: 'custom',
+                                                        contextMode: event.target.checked ? 'full_document' : 'chunks',
+                                                    }))}
+                                                />
+                                            </label>
+                                            {draftSearchSettings.contextMode === 'full_document' && draftSearchSettings.documentId == null && (
+                                                <p style={{ margin: 0, color: '#ef4444', fontSize: '0.8rem' }}>
+                                                    Seleziona un documento per usare l&apos;intero contesto.
+                                                </p>
+                                            )}
+                                        </div>
+                                    </div>
+
                                     <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 0.9fr', gap: '1rem' }}>
                                         <div className="card" style={{ padding: '1rem' }}>
                                             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', alignItems: 'baseline' }}>
@@ -1168,6 +1243,7 @@ export default function RAGSearch() {
                                         <button
                                             className="btn btn-primary"
                                             onClick={applySettings}
+                                            disabled={draftSearchSettings.contextMode === 'full_document' && draftSearchSettings.documentId == null}
                                         >
                                             Applica impostazioni
                                         </button>

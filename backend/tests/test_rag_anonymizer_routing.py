@@ -195,6 +195,63 @@ class HybridRAGAnonymizerRoutingTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.anonymized)
         self.assertIs(engine._generate.await_args.kwargs["generator"], engine.generator)
 
+    async def test_local_external_target_routes_without_anonymizer(self) -> None:
+        engine = self._build_engine()
+        strata_generator = Mock(name="strata_generator")
+        engine._get_external_generator = Mock(return_value=strata_generator)
+        engine._anonymize_prompt_variables = AsyncMock(side_effect=AssertionError("must not run"))
+        engine._generate = AsyncMock(
+            return_value=GenerationResult(
+                text="Risposta da Strata.",
+                model="qwen3.8-flash-next-iq3_s",
+                template_used="general_qa",
+            )
+        )
+
+        with (
+            patch("app.rag.engine.settings.anonymizer_enabled", False),
+            patch(
+                "app.rag.engine.settings.external_llm_url",
+                "http://127.0.0.1:18180/v1",
+            ),
+            patch("app.rag.engine.settings.external_llm_model", "qwen3.8-flash-next-iq3_s"),
+        ):
+            result = await engine.query(RAGQuery(text="Domanda a Strata", mode=QueryMode.QA))
+
+        self.assertEqual(result.answer, "Risposta da Strata.")
+        self.assertEqual(result.llm_route, LLMRoute.EXTERNAL_LOCAL)
+        self.assertFalse(result.anonymized)
+        self.assertIs(engine._generate.await_args.kwargs["generator"], strata_generator)
+        engine._anonymize_prompt_variables.assert_not_awaited()
+        trace = engine.get_last_privacy_debug_trace()
+        self.assertEqual(trace["llm_route"], "external_local")
+        self.assertFalse(trace["anonymizer_enabled"])
+
+    async def test_local_bypass_can_be_disabled(self) -> None:
+        engine = self._build_engine()
+        engine._get_external_generator = Mock()
+        engine._generate = AsyncMock(
+            return_value=GenerationResult(
+                text="Risposta interna.",
+                model="internal-model",
+                template_used="general_qa",
+            )
+        )
+
+        with (
+            patch("app.rag.engine.settings.anonymizer_enabled", False),
+            patch("app.rag.engine.settings.external_llm_local_bypass_anonymizer", False),
+            patch(
+                "app.rag.engine.settings.external_llm_url",
+                "http://127.0.0.1:18180/v1",
+            ),
+        ):
+            result = await engine.query(RAGQuery(text="Domanda", mode=QueryMode.QA))
+
+        self.assertEqual(result.llm_route, LLMRoute.INTERNAL)
+        self.assertIs(engine._generate.await_args.kwargs["generator"], engine.generator)
+        engine._get_external_generator.assert_not_called()
+
     async def test_internal_route_skips_anonymizer_when_external_llm_is_not_configured(
         self,
     ) -> None:

@@ -46,7 +46,10 @@ class AnonymizerDeanonymizePayload(BaseModel):
 
 
 class PolicyRulePayload(BaseModel):
-    mode: str | None = Field(default=None, pattern="^(internal_only|external_anonymized)$")
+    mode: str | None = Field(
+        default=None,
+        pattern="^(internal_only|external_anonymized|external_local)$",
+    )
     anonymizer_enabled: bool | None = None
 
 

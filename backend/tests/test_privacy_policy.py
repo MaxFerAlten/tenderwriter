@@ -111,5 +111,35 @@ class PrivacyPolicyResolverTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(policy.target_id, 8)
 
 
+    async def test_local_external_target_selects_external_local_mode(self) -> None:
+        db = _FakeDb(settings_row=AppSettings(data={"anonymizer_enabled": False}), targets=[])
+
+        with patch(
+            "app.privacy_policy.settings.external_llm_url",
+            "http://127.0.0.1:18180/v1",
+        ), patch(
+            "app.privacy_policy.settings.external_llm_model",
+            "qwen3.8-flash-next-iq3_s",
+        ):
+            policy = await resolve_effective_privacy_policy(db, route_key="tender")
+
+        self.assertEqual(policy.mode, "external_local")
+        self.assertFalse(policy.anonymizer_enabled)
+        self.assertEqual(policy.target_base_url, "http://127.0.0.1:18180/v1")
+        self.assertIn("privacy.local_external_target_no_anonymizer", policy.sources)
+
+    async def test_cloud_target_without_anonymizer_stays_internal(self) -> None:
+        db = _FakeDb(settings_row=AppSettings(data={"anonymizer_enabled": False}), targets=[])
+
+        with patch(
+            "app.privacy_policy.settings.external_llm_url",
+            "https://api.openrouter.ai/api/v1",
+        ):
+            policy = await resolve_effective_privacy_policy(db, route_key="tender")
+
+        self.assertEqual(policy.mode, "internal_only")
+        self.assertIn("security.cleartext_external_blocked", policy.sources)
+
+
 if __name__ == "__main__":
     unittest.main()

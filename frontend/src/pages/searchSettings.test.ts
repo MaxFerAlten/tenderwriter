@@ -6,6 +6,7 @@ import {
     GLOBAL_SEARCH_SCOPE,
     getSearchPresetConfig,
     getSearchSettingsSummary,
+    normalizeSearchSettings,
     toggleRetriever,
 } from './searchSettings';
 
@@ -123,5 +124,51 @@ describe('searchSettings', () => {
 
         expect(DEFAULT_SEARCH_SETTINGS.streamingEnabled).toBe(false);
         expect(payload.stream).toBe(false);
+    });
+
+    it('attaches the document and full_document context mode when enabled', () => {
+        const payload = buildRagSearchPayload(
+            'riassumi tutto il documento',
+            'qa',
+            {
+                ...DEFAULT_SEARCH_SETTINGS,
+                documentId: 7,
+                contextMode: 'full_document',
+            }
+        );
+
+        expect(payload.document_id).toBe(7);
+        expect(payload.context_mode).toBe('full_document');
+    });
+
+    it('omits document fields for the default chunk context mode', () => {
+        const payload = buildRagSearchPayload(
+            'descrivi la gara',
+            'qa',
+            DEFAULT_SEARCH_SETTINGS
+        );
+
+        expect(payload.document_id).toBeUndefined();
+        expect(payload.context_mode).toBeUndefined();
+    });
+
+    it('demotes full_document to chunks when no document is selected', () => {
+        const normalized = normalizeSearchSettings({
+            ...DEFAULT_SEARCH_SETTINGS,
+            documentId: null,
+            contextMode: 'full_document',
+        });
+
+        expect(normalized.contextMode).toBe('chunks');
+    });
+
+    it('shows a full-document chip in the settings summary', () => {
+        const chips = getSearchSettingsSummary({
+            ...DEFAULT_SEARCH_SETTINGS,
+            documentId: 7,
+            contextMode: 'full_document',
+        });
+
+        expect(chips).toContain('Documento #7 intero');
     });
 });

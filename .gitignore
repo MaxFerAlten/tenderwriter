@@ -108,3 +108,6 @@ docs/
 .antigravitycli/
 graphify-out/
 
+# --- selezione servizi Docker (GUI di build_and_start.bat) ---
+utility/compose-selection.json
+
