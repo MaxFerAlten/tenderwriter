@@ -147,13 +147,16 @@ def build_document_row(
     document: Document,
     tender_title: str | None,
     latest_run: GraphfyEnrichmentRun | None,
+    *,
+    feature_enabled: bool | None = None,
 ) -> dict[str, Any]:
     """Serialize a document row with Graphfy start eligibility."""
 
+    enabled = _feature_enabled() if feature_enabled is None else bool(feature_enabled)
     can_start, blocked_reason = can_start_graphfy_run(
         document,
         latest_run=latest_run,
-        feature_enabled=_feature_enabled(),
+        feature_enabled=enabled,
     )
     return {
         "document_id": document.id,
@@ -222,6 +225,7 @@ async def list_document_enrichment_rows(
     db: AsyncSession,
     *,
     limit: int = 200,
+    feature_enabled: bool | None = None,
 ) -> list[dict[str, Any]]:
     """List document enrichment rows ordered by newest document first."""
 
@@ -239,7 +243,12 @@ async def list_document_enrichment_rows(
     )
 
     return [
-        build_document_row(document, tender_title, latest_by_document.get(document.id))
+        build_document_row(
+            document,
+            tender_title,
+            latest_by_document.get(document.id),
+            feature_enabled=feature_enabled,
+        )
         for document, tender_title in document_rows
     ]
 
@@ -249,6 +258,7 @@ async def create_graphfy_enrichment_run(
     *,
     document_id: int,
     created_by: int | None,
+    feature_enabled: bool | None = None,
 ) -> GraphfyEnrichmentRun:
     """Create a queued Graphfy enrichment run for an eligible document."""
 
@@ -262,10 +272,11 @@ async def create_graphfy_enrichment_run(
         raise GraphfyRunBlocked("Document not found.")
 
     latest_run = await get_latest_run_for_document(db, document.id)
+    enabled = _feature_enabled() if feature_enabled is None else bool(feature_enabled)
     can_start, blocked_reason = can_start_graphfy_run(
         document,
         latest_run=latest_run,
-        feature_enabled=_feature_enabled(),
+        feature_enabled=enabled,
     )
     if not can_start:
         raise GraphfyRunBlocked(blocked_reason or "Graphfy enrichment run cannot be started.")

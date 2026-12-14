@@ -54,6 +54,10 @@ dependencies = [
 
     # --- Rate Limiting ---
     "slowapi>=0.1.9",
+
+    # --- Graphfy enrichment CLI (provides the `graphify` command) ---
+    "graphifyy",
+    "openai>=1.40.0",
 ]
 
 [project.optional-dependencies]

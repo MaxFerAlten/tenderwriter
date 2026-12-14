@@ -252,9 +252,20 @@ services:
       HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
       KPI_REASON_ENGINE_BASE_URL: ${KPI_REASON_ENGINE_BASE_URL:-http://tw-kpi-reason-engine:8010}
       KPI_REASON_ENGINE_SERVICE_TOKEN: ${KPI_REASON_ENGINE_SERVICE_TOKEN:-changeme-kpi-service-token}
+      # Graphfy enrichment LLM backend: always the external Strata engine
+      # reached through the host relay (utility/refresh-strata.ps1).
+      # Backend 'strata' = custom provider in utility/graphify/providers.json
+      # (mounted at /root/.graphify/providers.json); it disables model thinking
+      # via chat_template_kwargs so extraction responses are not hollow.
+      GRAPHIFY_BACKEND: ${GRAPHIFY_BACKEND:-strata}
+      GRAPHIFY_ALLOW_LOCAL_PROVIDERS: ${GRAPHIFY_ALLOW_LOCAL_PROVIDERS:-1}
+      OPENAI_BASE_URL: ${GRAPHIFY_OPENAI_BASE_URL:-http://host.docker.internal:18180/v1}
+      OPENAI_API_KEY: ${GRAPHIFY_OPENAI_API_KEY:-${EXTERNAL_LLM_API_KEY:-}}
+      OPENAI_MODEL: ${GRAPHIFY_OPENAI_MODEL:-${LLAMA_MODEL:-}}
     volumes:
       - ./backend/app:/app/app
       - hf_model_cache:/opt/huggingface
+      - ./utility/graphify/providers.json:/root/.graphify/providers.json:ro
 
   # --- Celery Beat (Scheduler) ---
   celery-beat:

@@ -876,7 +876,9 @@ class GraphRetriever:
                OR toLower(coalesce(t.label, "")) CONTAINS kw
                OR toLower(coalesce(r.relation_type, "")) CONTAINS kw
                OR toLower(coalesce(r.metadata_json, "")) CONTAINS kw)
-        RETURN s, r, t
+        // neo4j driver 6 returns relationships as tuples that omit their own
+        // properties; properties(r) yields a plain mapping on drivers 5 and 6.
+        RETURN s, properties(r) AS r, t
         LIMIT $limit
         """
         records = await self._run_cypher(

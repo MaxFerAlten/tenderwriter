@@ -152,6 +152,7 @@ class Settings(BaseSettings):
     rag_graph_weight: float = 1.5
     rag_retrieval_version: str = "v1"
     rag_graphify_enrichment_enabled: bool = False
+    rag_graphify_cli_timeout_s: int = 900
     rag_graphify_min_active_confidence: float = 0.92
     rag_graphify_expose_review_in_prompt: bool = False
     rag_inference_accumulator_enabled: bool = False

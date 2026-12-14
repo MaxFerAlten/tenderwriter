@@ -251,6 +251,7 @@ export default function EnrichGraphfy() {
     const [error, setError] = useState<string | null>(null);
     const [query, setQuery] = useState('');
     const [startingDocumentId, setStartingDocumentId] = useState<number | null>(null);
+    const [toggling, setToggling] = useState(false);
 
     const loadData = async (isRefresh = false) => {
         try {
@@ -301,6 +302,19 @@ export default function EnrichGraphfy() {
         }
     };
 
+    const toggleFeature = async () => {
+        try {
+            setToggling(true);
+            setError(null);
+            await graphfyEnrichmentApi.setFeatureEnabled(!data.feature_enabled);
+            await loadData(true);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Unable to toggle Graphfy enrichment.');
+        } finally {
+            setToggling(false);
+        }
+    };
+
     return (
         <div className="animate-in" style={{ paddingBottom: '2rem' }}>
             <div className="page-header">
@@ -308,10 +322,25 @@ export default function EnrichGraphfy() {
                     <h1 className="page-title">Graphfy Enrich</h1>
                     <p className="page-subtitle">Document Graphfy runs and Neo4j import state</p>
                 </div>
-                <button className="btn btn-secondary" onClick={() => loadData(true)} disabled={refreshing}>
-                    <RefreshCw size={18} className={refreshing ? 'spin' : ''} />
-                    Refresh
-                </button>
+                <div style={{ display: 'flex', gap: '0.6rem' }}>
+                    <button
+                        className={`btn ${data.feature_enabled ? 'btn-secondary' : 'btn-primary'}`}
+                        onClick={toggleFeature}
+                        disabled={toggling}
+                        title={
+                            data.feature_enabled
+                                ? 'Disabilita Graphfy enrichment'
+                                : 'Abilita Graphfy enrichment'
+                        }
+                    >
+                        {toggling ? <Loader2 size={18} className="spin" /> : <Network size={18} />}
+                        {data.feature_enabled ? 'Disabilita Graphfy' : 'Abilita Graphfy'}
+                    </button>
+                    <button className="btn btn-secondary" onClick={() => loadData(true)} disabled={refreshing}>
+                        <RefreshCw size={18} className={refreshing ? 'spin' : ''} />
+                        Refresh
+                    </button>
+                </div>
             </div>
 
             {!loading && !data.feature_enabled ? (
@@ -326,7 +355,7 @@ export default function EnrichGraphfy() {
                     }}
                 >
                     <Network size={18} />
-                    Graphfy enrichment is disabled by configuration.
+                    Graphfy enrichment is disabled by configuration. Usa «Abilita Graphfy» per attivarlo.
                 </div>
             ) : null}
 

@@ -5,7 +5,7 @@
 #   3. assicurarsi che il relay TCP (.tmp/strata_relay.py, 18180 -> 18500) sia attivo
 #   4. aggiorna LLAMA_API_KEY / EXTERNAL_LLM_API_KEY nel .env
 #   5. aggiorna il gateway target "tender" via API del backend
-#   6. riavvia il backend perche' il .env venga riletto (salvo -NoRestart)
+#   6. ricrea backend + celery-worker perche' il .env venga riletto (salvo -NoRestart)
 #
 # Uso:  pwsh utility\refresh-strata.ps1        (oppure -NoRestart per non riavviare)
 # Da rilanciare dopo un riavvio del PC o quando Strata ricarica il modello
@@ -79,10 +79,11 @@ Invoke-RestMethod -Uri "http://localhost:8000/api/gateway/targets/$($tender.id)"
     -Body $body -TimeoutSec 60 | Out-Null
 Write-Host "Gateway target $($tender.id) aggiornato"
 
-# 6. riavvio backend (il .env viene letto all'avvio)
+# 6. ricrea backend + celery-worker (il worker cuoce OPENAI_API_KEY alla
+#    creazione: senza ricreazione tiene la chiave vecchia quando Strata la ruota)
 if (-not $NoRestart) {
     Push-Location $root
-    docker compose up -d backend | Out-Null
+    docker compose up -d backend celery-worker | Out-Null
     Pop-Location
     for ($i = 0; $i -lt 30; $i++) {
         Start-Sleep -Seconds 5

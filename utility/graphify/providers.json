@@ -1,0 +1,16 @@
+{
+  "strata": {
+    "base_url": "http://host.docker.internal:18180/v1",
+    "env_key": "OPENAI_API_KEY",
+    "model_env_key": "GRAPHIFY_OPENAI_MODEL",
+    "default_model": "qwen4-35b-a3b-gsq-rco-iq3_s",
+    "max_tokens": 16384,
+    "temperature": 0,
+    "vision": true,
+    "extra_body": {
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    }
+  }
+}

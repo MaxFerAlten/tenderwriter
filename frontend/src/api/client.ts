@@ -2549,6 +2549,12 @@ export const graphfyEnrichmentApi = {
     listDocuments: async (): Promise<GraphfyDocumentListResponse> => {
         return request<GraphfyDocumentListResponse>('/graphfy-enrichment/documents');
     },
+    setFeatureEnabled: async (enabled: boolean): Promise<{ enabled: boolean }> => {
+        return request<{ enabled: boolean }>('/graphfy-enrichment/feature', {
+            method: 'POST',
+            body: { enabled },
+        });
+    },
     startRun: async (documentId: number): Promise<GraphfyRunSummary> => {
         return request<GraphfyRunSummary>(
             '/graphfy-enrichment/documents/' + documentId + '/runs',

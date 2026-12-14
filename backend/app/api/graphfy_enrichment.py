@@ -6,11 +6,13 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import UserResponse, get_current_user
 from app.config import settings
 from app.db.database import get_db
+from app.models import AppSettings
 from app.services.graphfy_enrichment_runs import (
     GraphfyRunBlocked,
     build_run_summary,
@@ -21,6 +23,24 @@ from app.services.graphfy_enrichment_runs import (
 from app.tasks import run_graphfy_enrichment_task
 
 router = APIRouter()
+
+GRAPHFY_FEATURE_SETTINGS_KEY = "graphfy_enrichment_enabled"
+
+
+class GraphfyFeaturePayload(BaseModel):
+    enabled: bool
+
+
+async def _resolve_feature_enabled(db: AsyncSession) -> bool:
+    """Runtime AppSettings override wins over the environment default."""
+
+    result = await db.execute(select(AppSettings).limit(1))
+    row = result.scalar_one_or_none()
+    if row and isinstance(row.data, dict):
+        value = row.data.get(GRAPHFY_FEATURE_SETTINGS_KEY)
+        if isinstance(value, bool):
+            return value
+    return settings.rag_graphify_enrichment_enabled
 
 
 class GraphfyRunSummary(BaseModel):
@@ -73,11 +93,36 @@ async def list_graphfy_enrichment_documents(
     db: AsyncSession = Depends(get_db),
 ) -> GraphfyDocumentListResponse:
     _require_admin(current_user)
-    rows = await list_document_enrichment_rows(db, limit=limit)
+    enabled = await _resolve_feature_enabled(db)
+    rows = await list_document_enrichment_rows(db, limit=limit, feature_enabled=enabled)
     return GraphfyDocumentListResponse(
-        feature_enabled=settings.rag_graphify_enrichment_enabled,
+        feature_enabled=enabled,
         items=rows,
     )
+
+
+@router.post("/feature")
+async def update_graphfy_feature(
+    payload: GraphfyFeaturePayload,
+    current_user: UserResponse = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Toggle the Graphfy enrichment feature at runtime (admin only)."""
+    _require_admin(current_user)
+
+    result = await db.execute(select(AppSettings).limit(1))
+    row = result.scalar_one_or_none()
+    if not row:
+        row = AppSettings(data={})
+        db.add(row)
+    if not isinstance(row.data, dict):
+        row.data = {}
+    data = dict(row.data)
+    data[GRAPHFY_FEATURE_SETTINGS_KEY] = bool(payload.enabled)
+    row.data = data
+    await db.commit()
+
+    return {"enabled": bool(payload.enabled)}
 
 
 @router.post("/documents/{document_id}/runs", response_model=GraphfyRunSummary)
@@ -87,7 +132,8 @@ async def start_graphfy_enrichment_run(
     db: AsyncSession = Depends(get_db),
 ) -> GraphfyRunSummary:
     _require_admin(current_user)
-    if not settings.rag_graphify_enrichment_enabled:
+    enabled = await _resolve_feature_enabled(db)
+    if not enabled:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Graphfy enrichment is disabled by configuration.",
@@ -98,11 +144,19 @@ async def start_graphfy_enrichment_run(
             db,
             document_id=document_id,
             created_by=current_user.id,
+            feature_enabled=enabled,
         )
     except GraphfyRunBlocked as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
-    run_graphfy_enrichment_task.delay(run.id)
+    # Publish-time limits win over the global celery defaults: Strata
+    # extraction of large documents needs more than the 3000s soft cap.
+    graphfy_soft_limit = settings.rag_graphify_cli_timeout_s + 300
+    run_graphfy_enrichment_task.apply_async(
+        args=[run.id],
+        soft_time_limit=graphfy_soft_limit,
+        time_limit=graphfy_soft_limit + 300,
+    )
     return GraphfyRunSummary(**build_run_summary(run))
 
 

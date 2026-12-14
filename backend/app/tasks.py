@@ -488,7 +488,7 @@ def index_document_task(self, document_id: int):
     return {"status": "completed", "document_id": document_id}
 
 
-@celery_app.task(bind=True, max_retries=0)
+@celery_app.task(bind=True, max_retries=0, soft_time_limit=7200, time_limit=7500)
 def run_graphfy_enrichment_task(self, run_id: int):
     """Execute an offline Graphfy enrichment run for a persisted run row."""
 
@@ -584,7 +584,11 @@ def run_graphfy_enrichment_task(self, run_id: int):
                     )
                     await db.commit()
 
-                    graph_path = run_graphify_cli(corpus_dir, work_dir)
+                    graph_path = run_graphify_cli(
+                        corpus_dir,
+                        work_dir,
+                        timeout=settings.rag_graphify_cli_timeout_s,
+                    )
                     stats = compute_graph_json_stats(graph_path)
                     object_name = build_graphfy_object_name(
                         tender_id=tender_id,
@@ -628,7 +632,7 @@ def run_graphfy_enrichment_task(self, run_id: int):
                     try:
                         imported = await import_graph_json_into_neo4j(
                             graph_path,
-                            graph=engine.graph,
+                            graph=engine.graph_retriever,
                             tender_id=tender_id,
                             document_id=document_id,
                             source_document_ref=source_document_ref,
