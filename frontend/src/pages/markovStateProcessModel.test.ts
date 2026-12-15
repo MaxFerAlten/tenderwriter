@@ -32,20 +32,20 @@ import {
 
 describe('Markov page display model', () => {
     it('translates known states and event names while preserving unknown codes', () => {
-        expect(phaseLabelIt('S1')).toBe('Decisione Go / No-Go');
-        expect(phaseLabelIt('S13')).toBe('Esclusa, ritirata o interrotta');
-        expect(phaseLabelIt(null)).toBe('Fase non disponibile');
-        expect(eventLabelIt('tender_document_ingested')).toBe('Documento di gara acquisito');
+        expect(phaseLabelIt('S1')).toBe('Go / No-Go decision');
+        expect(phaseLabelIt('S13')).toBe('Excluded, withdrawn or stopped');
+        expect(phaseLabelIt(null)).toBe('Phase unavailable');
+        expect(eventLabelIt('tender_document_ingested')).toBe('Tender document ingested');
         expect(eventLabelIt('new_domain_event')).toBe('new domain event');
     });
 
     it('labels source, health, forecast scenarios and fallback reasons', () => {
-        expect(sourceLabelIt('reconstructed')).toBe('Ricostruita');
-        expect(healthLabelIt('red')).toBe('Rischio alto');
-        expect(scenarioLabelIt('pause_or_stop')).toBe('Pausa o interruzione');
-        expect(fallbackLabelIt('markov_dataset_insufficient')).toBe('Campione storico Markov insufficiente');
+        expect(sourceLabelIt('reconstructed')).toBe('Reconstructed');
+        expect(healthLabelIt('red')).toBe('High risk');
+        expect(scenarioLabelIt('pause_or_stop')).toBe('Pause or stop');
+        expect(fallbackLabelIt('markov_dataset_insufficient')).toBe('Insufficient Markov historical sample');
         expect(fallbackLabelIt(null)).toBeNull();
-        expect(tenderStatusIt('in_progress')).toBe('In corso');
+        expect(tenderStatusIt('in_progress')).toBe('In progress');
     });
 
     it('formats probabilities and confidence without turning missing values into zero', () => {
@@ -60,8 +60,8 @@ describe('Markov page display model', () => {
         expect(scenarioProbabilityPercent(scenario)).toBeCloseTo(66.7);
         expect(confidencePercent(0.79)).toBe(79);
         expect(confidencePercent(null)).toBeNull();
-        expect(formatPercent(0.667)).toBe('66,7%');
-        expect(formatPercent(null)).toBe('Non disponibile');
+        expect(formatPercent(0.667)).toBe('66.7%');
+        expect(formatPercent(null)).toBe('Unavailable');
     });
 
     it('retains all metadata fields for the technical disclosure', () => {
@@ -76,19 +76,19 @@ describe('Markov page display model', () => {
         expect(metadataEntries(null)).toEqual([]);
     });
 
-    it('uses Italian operator-facing copy for forecast drivers, actions, transitions and diagnostics', () => {
-        expect(scenarioDescriptionIt('pause_or_stop')).toContain('sospesa');
-        expect(actionCopyIt('decide_viability_now', 'title')).toBe('Chiarire subito la sostenibilità della gara');
-        expect(forecastDriverIt('A1 0.0 leaves material requirement gaps open.')).toContain('A1 a 0.0');
+    it('uses operator-facing copy for forecast drivers, actions, transitions and diagnostics', () => {
+        expect(scenarioDescriptionIt('pause_or_stop')).toContain('suspended');
+        expect(actionCopyIt('decide_viability_now', 'title')).toBe('Clarify tender viability now');
+        expect(forecastDriverIt('A1 0.0 leaves material requirement gaps open.')).toContain('A1 at 0.0');
         expect(transitionCauseIt('tender_document_ingested', 'Document Capitolato.pdf was ingested into the mirrored tender workflow, opening the explicit governance corridor.'))
             .toContain('Capitolato.pdf');
-        expect(diagnosticTextIt('Requirements tracked in mirror: 25.')).toBe('Requisiti presenti nel mirror: 25.');
+        expect(diagnosticTextIt('Requirements tracked in mirror: 25.')).toBe('Requirements present in mirror: 25.');
         expect(requirementDriverIt('Requirement was extracted but is not mapped to any proposal section yet.'))
-            .toContain('non è ancora associato');
-        expect(stateNarrativeIt('S1')).toContain('formalizzato');
+            .toContain('not yet mapped');
+        expect(stateNarrativeIt('S1')).toContain('formalized');
         expect(snapshotSummaryIt('Tender mirror is available, but the tender document has not been ingested yet.'))
-            .toContain('non risulta ancora acquisito');
-        expect(transitionSummaryIt({ items: [{ from_state: 'S0', to_state: 'S1' }] })).toContain('1 passaggio esplicito');
+            .toContain('not been ingested');
+        expect(transitionSummaryIt({ items: [{ from_state: 'S0', to_state: 'S1' }] })).toContain('1 explicit transition');
         expect(forecastSummaryIt({
             scenarios: [{
                 name: 'pause_or_stop',
@@ -99,7 +99,7 @@ describe('Markov page display model', () => {
                 recommended_action: null,
             }],
             analysis_metadata: { forecast_engine_active: 'heuristic_rule_v1' },
-        })).toContain('Pausa o interruzione');
+        })).toContain('Pause or stop');
     });
 
     it('groups canonical duplicate state pairs, keeps every event and marks self-loops', () => {

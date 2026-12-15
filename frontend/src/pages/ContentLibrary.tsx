@@ -232,7 +232,7 @@ export default function ContentLibrary() {
                         <div style={{ minHeight: '600px', height: '600px', marginBottom: '1.5rem', background: 'var(--bg-secondary)', borderRadius: 'var(--radius-md)', overflow: 'hidden' }}>
                             <LazyOnlyOfficeEditor
                                 mode="create"
-                                title={formTitle || 'Nuovo Blocco'}
+                                title={formTitle || 'New block'}
                                 onlyofficeApiUrl={ONLYOFFICE_URL}
                                 onConfigLoaded={(cfg) => setCreateDocKey(cfg.config.document.key)}
                                 minHeight="600px"

@@ -856,7 +856,7 @@ function AgentPanel({ question, onQuestionChange, onSubmit, loading, disabled, e
                 <input
                     value={question}
                     onChange={(e) => onQuestionChange(e.target.value)}
-                    placeholder="es. perché siamo amber? quali requisiti high-priority sono scoperti?"
+                    placeholder="e.g. why are we amber? which high-priority requirements are uncovered?"
                     style={{
                         flex: 1,
                         padding: '0.55rem 0.75rem',

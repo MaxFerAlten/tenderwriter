@@ -46,8 +46,8 @@ export default function OverviewTab({
         .filter((scenario) => scenario.probability !== null)
         .sort((left, right) => (right.probability || 0) - (left.probability || 0))[0];
     const forecastName = forecastScenarioLabel(leadingScenario?.name)
-        || (forecastUnavailable ? 'Dato non disponibile' : forecastSignalLabel(forecastMetadata?.forecast_signal_type));
-    const forecastMethod = forecastUnavailable ? 'Metodo non disponibile' : forecastMethodLabel(forecastMetadata);
+        || (forecastUnavailable ? 'Data unavailable' : forecastSignalLabel(forecastMetadata?.forecast_signal_type));
+    const forecastMethod = forecastUnavailable ? 'Method unavailable' : forecastMethodLabel(forecastMetadata);
     const forecastFallback = forecastUnavailable
         ? null
         : forecastFallbackLabel(forecastMetadata?.forecast_fallback_reason);
@@ -55,21 +55,21 @@ export default function OverviewTab({
     const keyIndicators = [
         {
             code: 'Q',
-            title: 'Qualità complessiva',
+            title: 'Overall quality',
             score: snapshot?.kpis.find((item) => item.kpi_code === 'Q') || null,
-            meaning: 'Indice qualitativo della gara.',
+            meaning: 'Qualitative index for the tender.',
         },
         {
             code: 'E',
-            title: 'Efficienza operativa',
+            title: 'Operational efficiency',
             score: snapshot?.kpis.find((item) => item.kpi_code === 'E') || null,
-            meaning: 'Efficienza del processo di gara.',
+            meaning: 'Efficiency of the tender process.',
         },
         {
             code: 'A1',
-            title: 'Copertura requisiti',
+            title: 'Requirements coverage',
             score: snapshot?.kpis.find((item) => item.kpi_code === 'A1') || null,
-            meaning: 'Punteggio di copertura, non conteggio documenti.',
+            meaning: 'Coverage score, not a document count.',
         },
     ];
 
@@ -79,31 +79,31 @@ export default function OverviewTab({
                 <div className="observability-summary-state">
                     <div className="observability-summary-heading">
                         <div>
-                            <h2 id="observability-summary-title">{tender?.title || 'Seleziona una gara'}</h2>
-                            <p>{tender?.client || 'Cliente non disponibile'}</p>
+                            <h2 id="observability-summary-title">{tender?.title || 'Select a tender'}</h2>
+                            <p>{tender?.client || 'Client unavailable'}</p>
                         </div>
                         <span
                             className="observability-health-badge"
                             style={{ color: healthPalette.accent, background: healthPalette.soft }}
                         >
-                            Salute {selectedHealth}
+                            Health {selectedHealth}
                         </span>
                     </div>
                     <dl className="observability-summary-facts">
-                        <div><dt>Fase</dt><dd>{phaseLabel(snapshot?.analytical_phase || null)}</dd></div>
-                        <div><dt>Stato gara</dt><dd>{tender?.status.replace(/_/g, ' ') || 'Non disponibile'}</dd></div>
-                        <div><dt>Ultimo snapshot</dt><dd>{snapshot?.generated_at ? formatGeneratedAt(snapshot.generated_at) : 'Non generato'}</dd></div>
+                        <div><dt>Phase</dt><dd>{phaseLabel(snapshot?.analytical_phase || null)}</dd></div>
+                        <div><dt>Tender status</dt><dd>{tender?.status.replace(/_/g, ' ') || 'Unavailable'}</dd></div>
+                        <div><dt>Latest snapshot</dt><dd>{snapshot?.generated_at ? formatGeneratedAt(snapshot.generated_at) : 'Not generated'}</dd></div>
                         <div>
-                            <dt>Ultimo job</dt>
+                            <dt>Latest job</dt>
                             <dd style={{ color: jobPalette.accent }}>{jobStatus}</dd>
                         </div>
                     </dl>
                 </div>
 
                 <aside className="observability-primary-action" aria-labelledby="observability-primary-action-title">
-                    <h3 id="observability-primary-action-title">Azione consigliata</h3>
+                    <h3 id="observability-primary-action-title">Recommended action</h3>
                     {forecastUnavailable ? (
-                        <p>La raccomandazione non è disponibile finché il forecast non è aggiornato.</p>
+                        <p>The recommendation is unavailable until the forecast is refreshed.</p>
                     ) : forecast?.next_best_actions[0] ? (
                         <>
                             <strong>
@@ -122,12 +122,12 @@ export default function OverviewTab({
                             </p>
                             <span>
                                 {forecast.next_best_actions[0].priority === 'now'
-                                    ? 'Priorità: adesso'
+                                    ? 'Priority: now'
                                     : forecast.next_best_actions[0].priority === 'next'
-                                        ? 'Priorità: successiva'
-                                        : 'Priorità: da monitorare'}
+                                        ? 'Priority: next'
+                                        : 'Priority: monitor'}
                                 {forecast.next_best_actions[0].expected_impact
-                                    ? ` · Impatto: ${actionCopyIt(
+                                    ? ` · Impact: ${actionCopyIt(
                                         forecast.next_best_actions[0].code,
                                         'impact',
                                         forecast.next_best_actions[0].expected_impact,
@@ -136,7 +136,7 @@ export default function OverviewTab({
                             </span>
                         </>
                     ) : (
-                        <p>Il motore non ha restituito un’azione specifica per questa gara.</p>
+                        <p>The engine returned no specific action for this tender.</p>
                     )}
                 </aside>
             </section>
@@ -144,8 +144,8 @@ export default function OverviewTab({
             <section className="observability-key-section" aria-labelledby="observability-key-title">
                 <div className="observability-section-heading compact">
                     <div>
-                        <h2 id="observability-key-title">Indicatori principali</h2>
-                        <p>Valori KPI sulla scala 0–100; un dato mancante non equivale a zero.</p>
+                        <h2 id="observability-key-title">Key indicators</h2>
+                        <p>KPI values on a 0–100 scale; a missing value does not mean zero.</p>
                     </div>
                 </div>
                 <div className="observability-key-metrics">
@@ -162,21 +162,21 @@ export default function OverviewTab({
                                 <p>{meaning}</p>
                                 <small>
                                     {value === null || value === undefined
-                                        ? `Stato ${scoreHealth === 'unknown' ? 'sconosciuto' : scoreHealth} · dato non disponibile`
-                                        : `Stato ${scoreHealth === 'unknown' ? 'sconosciuto' : scoreHealth}`}
+                                        ? `Status ${scoreHealth === 'unknown' ? 'unknown' : scoreHealth} · data unavailable`
+                                        : `Status ${scoreHealth === 'unknown' ? 'unknown' : scoreHealth}`}
                                 </small>
                             </article>
                         );
                     })}
 
                     <article className="observability-key-metric observability-forecast-metric">
-                        <h3>Previsione</h3>
+                        <h3>Forecast</h3>
                         <strong>{forecastName}</strong>
                         <p>{forecastMethod}</p>
                         <small>
                             {forecastUnavailable
-                                ? 'Confidenza non disponibile'
-                                : `Confidenza ${formatProbability(forecast?.overall_confidence)}`}
+                                ? 'Confidence unavailable'
+                                : `Confidence ${formatProbability(forecast?.overall_confidence)}`}
                             {forecastFallback ? ` · ${forecastFallback}` : ''}
                         </small>
                     </article>

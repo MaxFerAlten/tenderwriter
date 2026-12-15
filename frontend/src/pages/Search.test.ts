@@ -54,7 +54,7 @@ describe('Search page helpers', () => {
         expect(normalizeSearchErrorMessage(
             'OpenAI-compatible chat generation failed with status 503: {"error":{"code":"copilot_session_not_active"}}'
         )).toBe(
-            'Sessione Copilot non attiva: apri la sessione nell’app GitHub Copilot, invoca tenderwriter_copilot_bridge_connect e ripeti la ricerca. Mostro le fonti recuperate.'
+            'Copilot session not active: open the session in the GitHub Copilot app, invoke tenderwriter_copilot_bridge_connect and repeat the search. I will show the retrieved sources.'
         );
     });
 
@@ -69,9 +69,9 @@ describe('Search page helpers', () => {
         });
 
         expect(visible).toEqual([
-            ['Sezione', '6.10 Presa in carico'],
-            ['Pagina', 36],
-            ['Documento', 'capitolato.pdf'],
+            ['Section', '6.10 Presa in carico'],
+            ['Page', 36],
+            ['Document', 'capitolato.pdf'],
         ]);
     });
 

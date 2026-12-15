@@ -58,8 +58,8 @@ export default function PortfolioTab({
         <div className="observability-portfolio">
             <header className="observability-section-heading">
                 <div>
-                    <h2>Portafoglio gare</h2>
-                    <p>Seleziona una gara o consulta i segnali aggregati del portfolio.</p>
+                    <h2>Tender portfolio</h2>
+                    <p>Select a tender or review the aggregated portfolio signals.</p>
                 </div>
                 <button
                     className="btn btn-secondary btn-sm"
@@ -68,7 +68,7 @@ export default function PortfolioTab({
                     disabled={isResyncing}
                 >
                     <RefreshCcw size={14} aria-hidden="true" />
-                    {isResyncing ? 'Sincronizzazione…' : 'Sincronizza gare'}
+                    {isResyncing ? 'Synchronizing…' : 'Sync tenders'}
                 </button>
             </header>
 
@@ -85,12 +85,12 @@ export default function PortfolioTab({
             <section className="observability-portfolio-section" aria-labelledby="observability-tender-list-title">
                 <div className="observability-section-heading compact">
                     <div>
-                        <h3 id="observability-tender-list-title">Gare monitorate</h3>
-                        <p>{tenders.length} gare disponibili nel portfolio.</p>
+                        <h3 id="observability-tender-list-title">Monitored tenders</h3>
+                        <p>{tenders.length} tenders available in the portfolio.</p>
                     </div>
                 </div>
                 {tenders.length === 0 ? (
-                    <p className="observability-empty">Non ci sono gare sincronizzate.</p>
+                    <p className="observability-empty">No synchronized tenders.</p>
                 ) : (
                     <div className="observability-tender-list">
                         {tenders.map((tender) => {
@@ -108,11 +108,11 @@ export default function PortfolioTab({
                                 >
                                     <span className="observability-tender-row-copy">
                                         <strong>{tender.title}</strong>
-                                        <span>{tender.client || 'Cliente non specificato'}</span>
-                                        <span>{tender.status.replace(/_/g, ' ')} · Scadenza {tender.deadline ? new Date(tender.deadline).toLocaleDateString('it-IT') : 'non disponibile'}</span>
+                                        <span>{tender.client || 'Client not specified'}</span>
+                                        <span>{tender.status.replace(/_/g, ' ')} · Deadline {tender.deadline ? new Date(tender.deadline).toLocaleDateString() : 'unavailable'}</span>
                                     </span>
                                     <span className="observability-health-badge" style={{ color: tone.accent, background: tone.soft }}>
-                                        {bottlenecks.find((item) => item.external_tender_id === String(tender.id))?.health || 'non disponibile'}
+                                        {bottlenecks.find((item) => item.external_tender_id === String(tender.id))?.health || 'unavailable'}
                                     </span>
                                 </button>
                             );
@@ -122,24 +122,24 @@ export default function PortfolioTab({
             </section>
 
             <details className="observability-disclosure">
-                <summary>Rischi, fasi e watchlist</summary>
+                <summary>Risks, phases and watchlist</summary>
                 {!portfolioIntelligence && bottlenecks.length === 0 ? (
-                    <p className="observability-empty">I segnali aggregati non sono disponibili.</p>
+                    <p className="observability-empty">Aggregated signals are unavailable.</p>
                 ) : (
                     <div className="observability-portfolio-signals">
                         <section>
-                            <h3>Colli di bottiglia</h3>
+                            <h3>Bottlenecks</h3>
                             {!bottlenecksAvailable ? (
-                                <p className="observability-empty">Dato non disponibile.</p>
+                                <p className="observability-empty">Data unavailable.</p>
                             ) : bottlenecks.length === 0 ? (
-                                <p className="observability-empty">Nessun collo di bottiglia rilevato.</p>
+                                <p className="observability-empty">No bottlenecks detected.</p>
                             ) : (
                                 <ul>
                                     {bottlenecks.map((item) => (
                                         <li key={`${item.external_tender_id}-${item.bottleneck_type}`}>
                                             <strong>{item.bottleneck_type.replace(/_/g, ' ')}</strong>
                                             <span>{item.summary}</span>
-                                            <small>{item.health} · {item.severity || 'gravità non disponibile'}</small>
+                                            <small>{item.health} · {item.severity || 'severity unavailable'}</small>
                                         </li>
                                     ))}
                                 </ul>
@@ -147,7 +147,7 @@ export default function PortfolioTab({
                         </section>
 
                         <section>
-                            <h3>Fasi e rischi ricorrenti</h3>
+                            <h3>Recurring phases and risks</h3>
                             {portfolioIntelligence?.phase_hotspots.length ? (
                                 <ul>
                                     {portfolioIntelligence.phase_hotspots.map((item) => (
@@ -157,7 +157,7 @@ export default function PortfolioTab({
                                         </li>
                                     ))}
                                 </ul>
-                            ) : <p className="observability-empty">Nessun hotspot di fase disponibile.</p>}
+                            ) : <p className="observability-empty">No phase hotspots available.</p>}
                             {portfolioIntelligence?.risk_hotspots.length ? (
                                 <ul>
                                     {portfolioIntelligence.risk_hotspots.map((item) => {
@@ -166,7 +166,7 @@ export default function PortfolioTab({
                                             <li key={`risk-${item.code}`}>
                                                 <strong style={{ color: tone.accent }}>{item.code} · {item.count}</strong>
                                                 <span>{item.summary}</span>
-                                                <small>Gravità: {item.severity}</small>
+                                                <small>Severity: {item.severity}</small>
                                             </li>
                                         );
                                     })}
@@ -175,38 +175,38 @@ export default function PortfolioTab({
                         </section>
 
                         <section>
-                            <h3>Watchlist amministrativa</h3>
+                            <h3>Administrative watchlist</h3>
                             {!watchlistAvailable ? (
-                                <p className="observability-empty">Dato non disponibile.</p>
+                                <p className="observability-empty">Data unavailable.</p>
                             ) : portfolioIntelligence?.watchlist.length ? (
                                 <ul>
                                     {portfolioIntelligence.watchlist.map((item) => (
                                         <li key={`watch-${item.external_tender_id}`}>
                                             <strong>{item.title} · {item.health}</strong>
                                             <span>{phaseLabel(item.analytical_phase)} · {item.summary}</span>
-                                            <small>Gara #{item.external_tender_id}</small>
+                                            <small>Tender #{item.external_tender_id}</small>
                                         </li>
                                     ))}
                                 </ul>
                             ) : (
-                                <p className="observability-empty">La watchlist è vuota.</p>
+                                <p className="observability-empty">The watchlist is empty.</p>
                             )}
                         </section>
 
                         {overviewAvailable && overview && (
                             <details className="observability-inline-disclosure">
-                                <summary>Distribuzione salute, fasi ed esiti</summary>
+                                <summary>Health, phase and outcome distribution</summary>
                                 <dl className="observability-distribution">
-                                    <div><dt>Salute</dt><dd>{JSON.stringify(overview.tenders_by_health)}</dd></div>
-                                    <div><dt>Fasi analitiche</dt><dd>{JSON.stringify(overview.analytical_phases)}</dd></div>
-                                    <div><dt>Gare critiche</dt><dd>{overview.critical_tenders.length ? overview.critical_tenders.join(', ') : 'Nessuna'}</dd></div>
-                                    <div><dt>Esiti</dt><dd>{JSON.stringify(portfolioIntelligence?.outcome_trends || {})}</dd></div>
+                                    <div><dt>Health</dt><dd>{JSON.stringify(overview.tenders_by_health)}</dd></div>
+                                    <div><dt>Analytical phases</dt><dd>{JSON.stringify(overview.analytical_phases)}</dd></div>
+                                    <div><dt>Critical tenders</dt><dd>{overview.critical_tenders.length ? overview.critical_tenders.join(', ') : 'None'}</dd></div>
+                                    <div><dt>Outcomes</dt><dd>{JSON.stringify(portfolioIntelligence?.outcome_trends || {})}</dd></div>
                                 </dl>
                             </details>
                         )}
                         {portfolioIntelligence?.notes.length ? (
                             <details className="observability-inline-disclosure">
-                                <summary>Note del portfolio ({portfolioIntelligence.notes.length})</summary>
+                                <summary>Portfolio notes ({portfolioIntelligence.notes.length})</summary>
                                 <ul>{portfolioIntelligence.notes.map((note, index) => <li key={`note-${index}`}>{note}</li>)}</ul>
                             </details>
                         ) : null}

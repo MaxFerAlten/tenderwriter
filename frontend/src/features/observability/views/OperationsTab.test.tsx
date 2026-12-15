@@ -34,11 +34,11 @@ describe('OperationsTab', () => {
             />,
         );
 
-        expect(html).toContain('Azioni e stato dei job');
-        expect(html).toContain('Fallito');
-        expect(html).toContain('Ricalcola KPI');
-        expect(html).toContain('Ricostruisci cronologia');
-        expect(html).toContain('Workspace operativo');
+        expect(html).toContain('Actions and job status');
+        expect(html).toContain('Failed');
+        expect(html).toContain('Recompute KPI');
+        expect(html).toContain('Rebuild history');
+        expect(html).toContain('Operational workspace');
         expect(html).not.toContain('Idle');
     });
 });

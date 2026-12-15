@@ -78,10 +78,10 @@ const cardStyle = {
 };
 
 function toneStyles(tone: Tone) {
-    if (tone === 'healthy') return { bg: 'rgba(16,185,129,.14)', color: '#34d399', border: 'rgba(16,185,129,.28)', label: 'Operativo' };
-    if (tone === 'degraded') return { bg: 'rgba(245,158,11,.14)', color: '#fbbf24', border: 'rgba(245,158,11,.28)', label: 'Da verificare' };
-    if (tone === 'inactive') return { bg: 'rgba(71,85,105,.16)', color: '#cbd5e1', border: 'rgba(100,116,139,.22)', label: 'Non attivo' };
-    return { bg: 'rgba(59,130,246,.12)', color: '#93c5fd', border: 'rgba(59,130,246,.22)', label: 'Non rilevato' };
+    if (tone === 'healthy') return { bg: 'rgba(16,185,129,.14)', color: '#34d399', border: 'rgba(16,185,129,.28)', label: 'Operational' };
+    if (tone === 'degraded') return { bg: 'rgba(245,158,11,.14)', color: '#fbbf24', border: 'rgba(245,158,11,.28)', label: 'Needs review' };
+    if (tone === 'inactive') return { bg: 'rgba(71,85,105,.16)', color: '#cbd5e1', border: 'rgba(100,116,139,.22)', label: 'Inactive' };
+    return { bg: 'rgba(59,130,246,.12)', color: '#93c5fd', border: 'rgba(59,130,246,.22)', label: 'Not detected' };
 }
 
 function browserUrl(url?: string) {
@@ -96,12 +96,12 @@ function containerTone(container?: SystemContainer | null): Tone {
 }
 
 function containerLabel(container?: SystemContainer | null) {
-    if (!container) return 'Monitoraggio container non disponibile';
+    if (!container) return 'Container monitoring unavailable';
     return [container.status, container.health].filter(Boolean).join(' / ');
 }
 
 function targetMethod(target: GatewayTarget) {
-    return target.connection_method === 'openrouter' || target.provider === 'openrouter' ? 'OpenRouter' : 'Metodo attuale';
+    return target.connection_method === 'openrouter' || target.provider === 'openrouter' ? 'OpenRouter' : 'Current method';
 }
 
 export default function ComponentsPage() {
@@ -143,14 +143,14 @@ export default function ComponentsPage() {
 
         const [auth, caps, conts, rag, gtw, anonCfg, anonStats, policy] = results;
 
-        if (auth.status === 'fulfilled') setAuthConfig(auth.value); else notes.push('Config auth runtime non disponibile.');
-        if (caps.status === 'fulfilled') setCapabilities(caps.value); else notes.push('Capabilities ops non disponibili.');
-        if (conts.status === 'fulfilled') setContainers(conts.value); else { setContainers([]); notes.push(`Container runtime: ${conts.reason instanceof Error ? conts.reason.message : 'non disponibile'}`); }
-        if (rag.status === 'fulfilled') setRagHealth(rag.value as RagHealthData); else { setRagHealth(null); notes.push(`RAG health: ${rag.reason instanceof Error ? rag.reason.message : 'non disponibile'}`); }
-        if (gtw.status === 'fulfilled') setTargets(gtw.value); else { setTargets([]); notes.push(`Gateway targets: ${gtw.reason instanceof Error ? gtw.reason.message : 'non disponibili'}`); }
+        if (auth.status === 'fulfilled') setAuthConfig(auth.value); else notes.push('Runtime auth config unavailable.');
+        if (caps.status === 'fulfilled') setCapabilities(caps.value); else notes.push('Ops capabilities unavailable.');
+        if (conts.status === 'fulfilled') setContainers(conts.value); else { setContainers([]); notes.push(`Container runtime: ${conts.reason instanceof Error ? conts.reason.message : 'unavailable'}`); }
+        if (rag.status === 'fulfilled') setRagHealth(rag.value as RagHealthData); else { setRagHealth(null); notes.push(`RAG health: ${rag.reason instanceof Error ? rag.reason.message : 'unavailable'}`); }
+        if (gtw.status === 'fulfilled') setTargets(gtw.value); else { setTargets([]); notes.push(`Gateway targets: ${gtw.reason instanceof Error ? gtw.reason.message : 'unavailable'}`); }
         if (anonCfg.status === 'fulfilled') setAnonymizerConfig(anonCfg.value); else setAnonymizerConfig(null);
         if (anonStats.status === 'fulfilled') setAnonymizerStats(anonStats.value); else setAnonymizerStats(null);
-        if (anonCfg.status === 'rejected' || anonStats.status === 'rejected') notes.push('Stato anonymizer non completamente disponibile.');
+        if (anonCfg.status === 'rejected' || anonStats.status === 'rejected') notes.push('Anonymizer state not fully available.');
         if (policy.status === 'fulfilled') setEffectivePolicy(policy.value); else setEffectivePolicy(null);
 
         setWarnings(notes);
@@ -173,24 +173,24 @@ export default function ComponentsPage() {
 
     const services: ServiceDef[] = useMemo(() => [
         { key: 'frontend', name: 'Frontend', description: 'React + Vite', endpoint: buildLocalServiceUrl(3000), url: buildLocalServiceUrl(3000), icon: Globe, color: '#3b82f6', containerName: 'tw-frontend' },
-        { key: 'backend', name: 'Backend API', description: 'FastAPI e orchestrazione RAG', endpoint: buildLocalServiceUrl(8000, '/docs'), url: buildLocalServiceUrl(8000, '/docs'), icon: Server, color: '#10b981', containerName: 'tw-backend' },
-        { key: 'gateway', name: 'AI Gateway', description: 'Router AI per llama.cpp / LM Studio / OpenRouter', endpoint: buildLocalServiceUrl(8085, '/health'), url: buildLocalServiceUrl(8085, '/health'), icon: Layers, color: '#8b5cf6', containerName: 'tw-gateway' },
-        { key: 'anonymizer', name: 'Anonymizer', description: 'Relay e anonimizzazione provider esterni', endpoint: buildLocalServiceUrl(8090, '/health'), url: buildLocalServiceUrl(8090, '/health'), icon: ShieldCheck, color: '#f59e0b', containerName: 'tw-anonymizer' },
-        { key: 'ops', name: 'Ops Agent', description: 'Monitoraggio privilegiato e hot reload', endpoint: buildLocalServiceUrl(8070, '/health'), url: buildLocalServiceUrl(8070, '/health'), icon: Activity, color: '#60a5fa', containerName: 'tw-ops-agent' },
-        { key: 'llama', name: 'llama.cpp Tender', description: 'Server locale legacy tender', endpoint: buildLocalServiceUrl(8080), url: buildLocalServiceUrl(8080), icon: Cpu, color: '#84cc16', containerName: 'tw-llama-tender' },
-        { key: 'kpi', name: 'KPI Reason Engine', description: 'Motore analitico KPI', endpoint: buildLocalServiceUrl(8010, '/health'), url: buildLocalServiceUrl(8010, '/health'), icon: Activity, color: '#14b8a6', containerName: 'tw-kpi-reason-engine' },
-        { key: 'postgres', name: 'PostgreSQL', description: 'Database relazionale', endpoint: `${window.location.hostname}:5432`, icon: Database, color: '#6366f1', containerName: 'tw-postgres' },
+        { key: 'backend', name: 'Backend API', description: 'FastAPI and RAG orchestration', endpoint: buildLocalServiceUrl(8000, '/docs'), url: buildLocalServiceUrl(8000, '/docs'), icon: Server, color: '#10b981', containerName: 'tw-backend' },
+        { key: 'gateway', name: 'AI Gateway', description: 'AI router for llama.cpp / LM Studio / OpenRouter', endpoint: buildLocalServiceUrl(8085, '/health'), url: buildLocalServiceUrl(8085, '/health'), icon: Layers, color: '#8b5cf6', containerName: 'tw-gateway' },
+        { key: 'anonymizer', name: 'Anonymizer', description: 'Relay and external provider anonymization', endpoint: buildLocalServiceUrl(8090, '/health'), url: buildLocalServiceUrl(8090, '/health'), icon: ShieldCheck, color: '#f59e0b', containerName: 'tw-anonymizer' },
+        { key: 'ops', name: 'Ops Agent', description: 'Privileged monitoring and hot reload', endpoint: buildLocalServiceUrl(8070, '/health'), url: buildLocalServiceUrl(8070, '/health'), icon: Activity, color: '#60a5fa', containerName: 'tw-ops-agent' },
+        { key: 'llama', name: 'llama.cpp Tender', description: 'Legacy local tender server', endpoint: buildLocalServiceUrl(8080), url: buildLocalServiceUrl(8080), icon: Cpu, color: '#84cc16', containerName: 'tw-llama-tender' },
+        { key: 'kpi', name: 'KPI Reason Engine', description: 'KPI analytics engine', endpoint: buildLocalServiceUrl(8010, '/health'), url: buildLocalServiceUrl(8010, '/health'), icon: Activity, color: '#14b8a6', containerName: 'tw-kpi-reason-engine' },
+        { key: 'postgres', name: 'PostgreSQL', description: 'Relational database', endpoint: `${window.location.hostname}:5432`, icon: Database, color: '#6366f1', containerName: 'tw-postgres' },
         { key: 'qdrant', name: 'Qdrant', description: 'Vector database', endpoint: buildLocalServiceUrl(6333), url: buildLocalServiceUrl(6333), icon: Database, color: '#a855f7', containerName: 'tw-qdrant' },
         { key: 'neo4j', name: 'Neo4j', description: 'Knowledge graph', endpoint: buildLocalServiceUrl(7474), url: buildLocalServiceUrl(7474), icon: Layers, color: '#ec4899', containerName: 'tw-neo4j' },
-        { key: 'redis', name: 'Redis', description: 'Queue backend e cache', endpoint: `${window.location.hostname}:6379`, icon: HardDrive, color: '#ef4444', containerName: 'tw-redis' },
-        { key: 'redis-ui', name: 'Redis Insight', description: 'Interfaccia Redis', endpoint: buildLocalServiceUrl(8001), url: buildLocalServiceUrl(8001), icon: Box, color: '#f97316', containerName: 'tw-redis-insight' },
+        { key: 'redis', name: 'Redis', description: 'Backend queue and cache', endpoint: `${window.location.hostname}:6379`, icon: HardDrive, color: '#ef4444', containerName: 'tw-redis' },
+        { key: 'redis-ui', name: 'Redis Insight', description: 'Redis UI', endpoint: buildLocalServiceUrl(8001), url: buildLocalServiceUrl(8001), icon: Box, color: '#f97316', containerName: 'tw-redis-insight' },
         { key: 'minio', name: 'MinIO API', description: 'Object storage', endpoint: buildLocalServiceUrl(9000), url: buildLocalServiceUrl(9000), icon: HardDrive, color: '#14b8a6', containerName: 'minio' },
-        { key: 'minio-console', name: 'MinIO Console', description: 'Console amministrativa', endpoint: buildLocalServiceUrl(9001), url: buildLocalServiceUrl(9001), icon: Box, color: '#0ea5e9', containerName: 'minio' },
+        { key: 'minio-console', name: 'MinIO Console', description: 'Admin console', endpoint: buildLocalServiceUrl(9001), url: buildLocalServiceUrl(9001), icon: Box, color: '#0ea5e9', containerName: 'minio' },
         { key: 'onlyoffice', name: 'OnlyOffice', description: 'Document server', endpoint: buildLocalServiceUrl(8443), url: buildLocalServiceUrl(8443), icon: FileText, color: '#f43f5e', containerName: 'tw-onlyoffice' },
         { key: 'mailpit', name: 'Mailpit', description: 'SMTP test UI', endpoint: buildLocalServiceUrl(8025), url: buildLocalServiceUrl(8025), icon: Mail, color: '#c084fc', containerName: 'tw-mailpit' },
         { key: 'celery-worker', name: 'Celery Worker', description: 'Job runner backend', endpoint: 'tw-celery-worker', icon: Box, color: '#22c55e', containerName: 'tw-celery-worker' },
         { key: 'celery-beat', name: 'Celery Beat', description: 'Scheduler backend', endpoint: 'tw-celery-beat', icon: Box, color: '#38bdf8', containerName: 'tw-celery-beat' },
-        { key: 'keycloak', name: 'Keycloak', description: 'Identity provider opzionale', endpoint: authConfig?.keycloak_url || buildLocalServiceUrl(8180), url: authConfig?.auth_mode === 'legacy' ? undefined : authConfig?.keycloak_url || buildLocalServiceUrl(8180), icon: Key, color: '#facc15', containerName: 'tw-keycloak' },
+        { key: 'keycloak', name: 'Keycloak', description: 'Optional identity provider', endpoint: authConfig?.keycloak_url || buildLocalServiceUrl(8180), url: authConfig?.auth_mode === 'legacy' ? undefined : authConfig?.keycloak_url || buildLocalServiceUrl(8180), icon: Key, color: '#facc15', containerName: 'tw-keycloak' },
     ], [authConfig]);
 
     if (user?.role !== 'admin') return null;
@@ -204,18 +204,18 @@ export default function ComponentsPage() {
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
                             <Server size={38} color="#60a5fa" />
                             <div>
-                                <h1 style={{ margin: 0, fontSize: '1.9rem', color: 'white' }}>Componenti</h1>
-                                <p style={{ margin: '0.25rem 0 0', color: '#94a3b8' }}>Snapshot live dei servizi, della catena AI e dei target configurati.</p>
+                                <h1 style={{ margin: 0, fontSize: '1.9rem', color: 'white' }}>Components</h1>
+                                <p style={{ margin: '0.25rem 0 0', color: '#94a3b8' }}>Live snapshot of services, the AI chain and configured targets.</p>
                             </div>
                         </div>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
                             {authConfig && <span style={{ padding: '0.35rem 0.65rem', borderRadius: '999px', border: '1px solid rgba(148,163,184,.18)', background: 'rgba(30,41,59,.55)', color: '#cbd5e1', fontSize: '0.8rem' }}>Auth mode: {authConfig.auth_mode}</span>}
-                            {updatedAt && <span style={{ padding: '0.35rem 0.65rem', borderRadius: '999px', border: '1px solid rgba(148,163,184,.18)', background: 'rgba(30,41,59,.55)', color: '#cbd5e1', fontSize: '0.8rem' }}>Aggiornato alle {new Date(updatedAt).toLocaleTimeString('it-IT')}</span>}
+                            {updatedAt && <span style={{ padding: '0.35rem 0.65rem', borderRadius: '999px', border: '1px solid rgba(148,163,184,.18)', background: 'rgba(30,41,59,.55)', color: '#cbd5e1', fontSize: '0.8rem' }}>Updated at {new Date(updatedAt).toLocaleTimeString('en-GB')}</span>}
                         </div>
                     </div>
                     <button className={`btn btn-secondary ${isRefreshing ? 'animate-pulse' : ''}`} onClick={() => void loadRuntime(true)} disabled={isRefreshing}>
                         <RefreshCcw size={16} />
-                        {isRefreshing ? 'Aggiornamento...' : 'Aggiorna stato'}
+                        {isRefreshing ? 'Refreshing…' : 'Refresh status'}
                     </button>
                 </div>
 
@@ -223,7 +223,7 @@ export default function ComponentsPage() {
                     <div style={{ ...cardStyle, padding: '1rem 1.1rem', borderColor: 'rgba(245,158,11,.3)', background: 'rgba(120,53,15,.14)' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', marginBottom: '0.6rem', color: '#fbbf24' }}>
                             <AlertCircle size={18} />
-                            <strong>Alcuni segnali runtime sono degradati</strong>
+                            <strong>Some runtime signals are degraded</strong>
                         </div>
                         {warnings.map((warning) => <div key={warning} style={{ color: '#fde68a', fontSize: '0.88rem', marginTop: '0.2rem' }}>{warning}</div>)}
                     </div>
@@ -231,10 +231,10 @@ export default function ComponentsPage() {
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
                     {[
-                        { label: 'Ops Agent', value: capabilities?.ops_agent.available ? 'Attivo' : 'Non disponibile', note: capabilities?.ops_monitoring.available ? 'Docker monitoring disponibile' : capabilities?.ops_monitoring.reason || 'Docker monitoring non disponibile', tone: opsTone, icon: Activity, color: '#60a5fa' },
-                        { label: 'RAG Engine', value: ragHealth?.engine_initialized ? 'Inizializzato' : 'Non inizializzato', note: ragHealth ? `LLM endpoint ${ragHealth.ollama_available ? 'raggiungibile' : 'non raggiungibile'}` : 'Health non disponibile', tone: ragTone, icon: Cpu, color: '#22c55e' },
-                        { label: 'Anonymizer', value: anonymizerConfig?.strategy || 'n/d', note: anonymizerStats ? `fallback ${anonymizerStats.fallback_events ?? 0} · circuit ${anonymizerStats.circuit_open ? 'open' : 'closed'}` : 'Stats non disponibili', tone: anonymizerTone, icon: ShieldCheck, color: '#f59e0b' },
-                        { label: 'Gateway Targets', value: `${enabledTargets.length}/${targets.length}`, note: targets.length ? `${targets.filter((x) => x.connection_method === 'openrouter').length} OpenRouter · ${targets.filter((x) => x.connection_method !== 'openrouter').length} metodo attuale` : 'Nessun target configurato', tone: targetsTone, icon: Layers, color: '#a78bfa' },
+                        { label: 'Ops Agent', value: capabilities?.ops_agent.available ? 'Active' : 'Unavailable', note: capabilities?.ops_monitoring.available ? 'Docker monitoring available' : capabilities?.ops_monitoring.reason || 'Docker monitoring unavailable', tone: opsTone, icon: Activity, color: '#60a5fa' },
+                        { label: 'RAG Engine', value: ragHealth?.engine_initialized ? 'Initialized' : 'Not initialized', note: ragHealth ? `LLM endpoint ${ragHealth.ollama_available ? 'reachable' : 'not reachable'}` : 'Health unavailable', tone: ragTone, icon: Cpu, color: '#22c55e' },
+                        { label: 'Anonymizer', value: anonymizerConfig?.strategy || 'n/d', note: anonymizerStats ? `fallback ${anonymizerStats.fallback_events ?? 0} · circuit ${anonymizerStats.circuit_open ? 'open' : 'closed'}` : 'Stats unavailable', tone: anonymizerTone, icon: ShieldCheck, color: '#f59e0b' },
+                        { label: 'Gateway Targets', value: `${enabledTargets.length}/${targets.length}`, note: targets.length ? `${targets.filter((x) => x.connection_method === 'openrouter').length} OpenRouter · ${targets.filter((x) => x.connection_method !== 'openrouter').length} current method` : 'No targets configured', tone: targetsTone, icon: Layers, color: '#a78bfa' },
                     ].map((item) => {
                         const tone = toneStyles(item.tone);
                         return (
@@ -258,8 +258,8 @@ export default function ComponentsPage() {
                 <div style={{ ...cardStyle, padding: '1.15rem' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '1rem' }}>
                         <div>
-                            <h2 style={{ margin: 0, color: 'white', fontSize: '1.1rem' }}>Routing AI attuale</h2>
-                            <p style={{ margin: '0.3rem 0 0', color: '#94a3b8', fontSize: '0.88rem' }}>Policy route `tender`, target configurati e stato provider.</p>
+                            <h2 style={{ margin: 0, color: 'white', fontSize: '1.1rem' }}>Current AI routing</h2>
+                            <p style={{ margin: '0.3rem 0 0', color: '#94a3b8', fontSize: '0.88rem' }}>Policy route `tender`, configured targets and provider state.</p>
                         </div>
                         {effectivePolicy && <div style={{ padding: '0.55rem 0.8rem', borderRadius: '0.85rem', background: 'rgba(30,41,59,.65)', border: '1px solid rgba(148,163,184,.14)', color: '#e2e8f0', fontSize: '0.83rem' }}>mode: <strong>{effectivePolicy.mode}</strong>{' · '}anonymizer: <strong>{effectivePolicy.anonymizer_enabled ? 'on' : 'off'}</strong></div>}
                     </div>
@@ -272,28 +272,28 @@ export default function ComponentsPage() {
                                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', alignItems: 'flex-start' }}>
                                         <div>
                                             <div style={{ color: 'white', fontWeight: 600 }}>{target.route_key} · {targetMethod(target)}</div>
-                                            <div style={{ color: '#94a3b8', fontSize: '0.82rem', marginTop: '0.2rem' }}>{target.model_name || 'model non definito'}</div>
+                                            <div style={{ color: '#94a3b8', fontSize: '0.82rem', marginTop: '0.2rem' }}>{target.model_name || 'model not defined'}</div>
                                         </div>
-                                        <span style={{ padding: '0.28rem 0.55rem', borderRadius: '999px', background: tone.bg, color: tone.color, border: `1px solid ${tone.border}`, fontSize: '0.73rem', fontWeight: 600 }}>{target.enabled ? 'Abilitato' : 'Disabilitato'}</span>
+                                        <span style={{ padding: '0.28rem 0.55rem', borderRadius: '999px', background: tone.bg, color: tone.color, border: `1px solid ${tone.border}`, fontSize: '0.73rem', fontWeight: 600 }}>{target.enabled ? 'Enabled' : 'Disabled'}</span>
                                     </div>
                                     <div style={{ marginTop: '0.85rem', display: 'grid', gap: '0.45rem', color: '#cbd5e1', fontSize: '0.84rem' }}>
                                         <div>Provider: <strong>{target.provider}</strong></div>
                                         <div>Timeout: <strong>{target.timeout_ms}ms</strong></div>
-                                        <div>API key: <strong>{target.has_api_key ? 'configurata' : 'assente'}</strong></div>
+                                        <div>API key: <strong>{target.has_api_key ? 'configured' : 'missing'}</strong></div>
                                         <div>Anonymizer: <strong>{target.use_anonymizer ? 'on' : 'off'}</strong></div>
                                         <div style={{ marginTop: '0.25rem', padding: '0.65rem', borderRadius: '0.75rem', background: 'rgba(30,41,59,.55)', fontFamily: 'monospace', fontSize: '0.74rem', color: '#93c5fd', wordBreak: 'break-all' }}>{target.base_url}</div>
                                     </div>
                                 </div>
                             );
                         })}
-                        {targets.length === 0 && <div style={{ borderRadius: '0.95rem', border: '1px dashed rgba(148,163,184,.2)', background: 'rgba(15,23,42,.4)', padding: '1rem', color: '#94a3b8', fontSize: '0.88rem' }}>Nessun target gateway configurato.</div>}
+                        {targets.length === 0 && <div style={{ borderRadius: '0.95rem', border: '1px dashed rgba(148,163,184,.2)', background: 'rgba(15,23,42,.4)', padding: '1rem', color: '#94a3b8', fontSize: '0.88rem' }}>No gateway targets configured.</div>}
                     </div>
                 </div>
 
                 <div style={{ ...cardStyle, padding: '1.15rem' }}>
                     <div style={{ marginBottom: '1rem' }}>
-                        <h2 style={{ margin: 0, color: 'white', fontSize: '1.1rem' }}>Servizi e componenti del sistema</h2>
-                        <p style={{ margin: '0.3rem 0 0', color: '#94a3b8', fontSize: '0.88rem' }}>Inventario allineato al compose attuale, con badge runtime quando disponibili.</p>
+                        <h2 style={{ margin: 0, color: 'white', fontSize: '1.1rem' }}>System services and components</h2>
+                        <p style={{ margin: '0.3rem 0 0', color: '#94a3b8', fontSize: '0.88rem' }}>Inventory aligned with the current compose, with runtime badges when available.</p>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '1rem' }}>
                         {services.map((service) => {
@@ -304,34 +304,34 @@ export default function ComponentsPage() {
 
                             if (service.key === 'frontend') {
                                 tone = container ? containerTone(container) : 'healthy';
-                                status = container ? containerLabel(container) : 'pagina attualmente raggiungibile';
+                                status = container ? containerLabel(container) : 'page currently reachable';
                             }
                             if (service.key === 'backend' && ragHealth) {
                                 tone = ragTone;
-                                status = ragTone === 'healthy' ? 'RAG inizializzato e endpoint LLM raggiungibile' : 'RAG disponibile ma degradato';
+                                status = ragTone === 'healthy' ? 'RAG initialized and LLM endpoint reachable' : 'RAG available but degraded';
                                 details.push(`dense: ${ragHealth.dense_retriever ? 'ok' : 'no'}`);
                                 details.push(`graph: ${ragHealth.graph_retriever ? 'ok' : 'no'}`);
                                 details.push(`sparse corpus: ${ragHealth.sparse_corpus_size ?? 0}`);
                             }
                             if (service.key === 'gateway') {
                                 tone = targetsTone;
-                                status = targets.length ? `${enabledTargets.length}/${targets.length} target abilitati` : 'Nessun target configurato';
+                                status = targets.length ? `${enabledTargets.length}/${targets.length} targets enabled` : 'No targets configured';
                             }
                             if (service.key === 'anonymizer') {
                                 tone = anonymizerTone;
-                                status = anonymizerConfig ? `strategia ${anonymizerConfig.strategy}` : 'Configurazione non disponibile';
+                                status = anonymizerConfig ? `strategy ${anonymizerConfig.strategy}` : 'Configuration unavailable';
                                 if (anonymizerStats) details.push(`fallback: ${anonymizerStats.fallback_events ?? 0}`);
                             }
                             if (service.key === 'ops' && capabilities) {
                                 tone = opsTone;
-                                status = capabilities.ops_agent.available ? 'Ops agent disponibile' : capabilities.ops_agent.reason || 'Ops agent non disponibile';
+                                status = capabilities.ops_agent.available ? 'Ops agent available' : capabilities.ops_agent.reason || 'Ops agent unavailable';
                                 details.push(`docker monitoring: ${capabilities.ops_monitoring.available ? 'on' : 'off'}`);
                             }
                             if (service.key === 'keycloak') {
                                 if (authConfig?.auth_mode === 'legacy') {
                                     tone = 'inactive';
                                     status = 'Auth mode legacy';
-                                    details.push('Keycloak non richiesto nel runtime corrente.');
+                                    details.push('Keycloak not required in the current runtime.');
                                 } else {
                                     status = `Auth mode ${authConfig?.auth_mode || 'hybrid'}`;
                                 }
@@ -373,21 +373,21 @@ export default function ComponentsPage() {
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.2fr) minmax(320px, .8fr)', gap: '1rem' }}>
                     <div style={{ ...cardStyle, padding: '1.15rem' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.9rem' }}><ShieldCheck size={18} color="#fbbf24" /><h2 style={{ margin: 0, color: 'white', fontSize: '1.05rem' }}>Privacy e anonimizzazione</h2></div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.9rem' }}><ShieldCheck size={18} color="#fbbf24" /><h2 style={{ margin: 0, color: 'white', fontSize: '1.05rem' }}>Privacy and anonymization</h2></div>
                         <div style={{ display: 'grid', gap: '0.65rem', color: '#cbd5e1', fontSize: '0.88rem' }}>
-                            <div>Strategia: <strong>{anonymizerConfig?.strategy || 'n/d'}</strong></div>
-                            <div>TTL sessione: <strong>{anonymizerConfig?.ttl_seconds || 0}s</strong></div>
-                            <div>Entita: <strong>{anonymizerConfig?.entities.join(', ') || 'n/d'}</strong></div>
-                            <div>Mask CIG: <strong>{anonymizerConfig?.mask_cig ? 'si' : 'no'}</strong></div>
+                            <div>Strategy: <strong>{anonymizerConfig?.strategy || 'n/d'}</strong></div>
+                            <div>Session TTL: <strong>{anonymizerConfig?.ttl_seconds || 0}s</strong></div>
+                            <div>Entities: <strong>{anonymizerConfig?.entities.join(', ') || 'n/d'}</strong></div>
+                            <div>Mask CIG: <strong>{anonymizerConfig?.mask_cig ? 'yes' : 'no'}</strong></div>
                             <div>Requests: <strong>{anonymizerStats?.requests ?? 0}</strong></div>
                             <div>Sessions: <strong>{anonymizerStats?.sessions ?? 0}</strong></div>
                             <div>Runtime failure count: <strong>{anonymizerStats?.runtime_failure_count ?? 0}</strong></div>
-                            <div>Last error: <strong>{anonymizerStats?.last_error_reason || 'nessuno'}</strong></div>
+                            <div>Last error: <strong>{anonymizerStats?.last_error_reason || 'none'}</strong></div>
                         </div>
                     </div>
 
                     <div style={{ ...cardStyle, padding: '1.15rem' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.9rem' }}><Key size={18} color="#f59e0b" /><h2 style={{ margin: 0, color: 'white', fontSize: '1.05rem' }}>Credenziali base</h2></div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.9rem' }}><Key size={18} color="#f59e0b" /><h2 style={{ margin: 0, color: 'white', fontSize: '1.05rem' }}>Base credentials</h2></div>
                         <div style={{ display: 'grid', gap: '0.75rem' }}>
                             {[
                                 { service: 'Admin', user: 'admin@admin.com', pass: 'vN7pQ3wL9xR5tY2uA4bC6dE8fG1hJ0' },

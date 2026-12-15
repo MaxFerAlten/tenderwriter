@@ -17,16 +17,16 @@ import {
 } from '../api/client';
 
 const SLOT_LABELS: Record<string, string> = {
-    identification: 'Identificazione procedura',
-    cig_lots: 'CIG e lotti',
-    amounts: 'Importi e massimali',
-    duration: 'Durata',
-    deadlines: 'Scadenze',
-    platform: 'Piattaforma e accesso',
-    scoring: 'Punteggi e criteri',
-    certifications: 'Certificazioni',
-    sla_penalties: 'SLA e penali',
-    documents: 'Documenti e vincoli',
+    identification: 'Procedure identification',
+    cig_lots: 'CIG and lots',
+    amounts: 'Amounts and caps',
+    duration: 'Duration',
+    deadlines: 'Deadlines',
+    platform: 'Platform and access',
+    scoring: 'Scoring and criteria',
+    certifications: 'Certifications',
+    sla_penalties: 'SLA and penalties',
+    documents: 'Documents and constraints',
 };
 
 const RETRIEVER_LABELS: Record<string, string> = {
@@ -109,7 +109,7 @@ function StatusBanner({ kind, children }: { kind: 'error' | 'success'; children:
 
 export default function PlanningCoverage() {
     const [config, setConfig] = useState<PlanningCoverageConfigData>(() => normalizeConfig());
-    const [query, setQuery] = useState('Analizza questa gara e recupera CIG, importi e scadenze');
+    const [query, setQuery] = useState('Analyze this tender and retrieve CIG, amounts and deadlines');
     const [testResult, setTestResult] = useState<PlanningCoverageTestResult | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [isSaving, setIsSaving] = useState(false);
@@ -278,7 +278,7 @@ export default function PlanningCoverage() {
                         gap: '1rem',
                     }}>
                         <label className="form-label" style={{ display: 'grid', gap: '0.5rem' }}>
-                            Stato
+                            Status
                             <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                                 <input
                                     type="checkbox"

@@ -143,13 +143,13 @@ export function EnrichGraphfyTable({
             <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 980 }}>
                 <thead>
                     <tr style={{ color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
-                        <th style={{ padding: '1rem', textAlign: 'left' }}>Documento</th>
+                        <th style={{ padding: '1rem', textAlign: 'left' }}>Document</th>
                         <th style={{ textAlign: 'left' }}>Tender</th>
                         <th style={{ textAlign: 'left' }}>Ingestion</th>
                         <th style={{ textAlign: 'left' }}>Graphfy enrich</th>
-                        <th style={{ textAlign: 'left' }}>Ultimo JSON</th>
-                        <th style={{ textAlign: 'left' }}>Relazioni Neo4j</th>
-                        <th style={{ textAlign: 'right', paddingRight: '1rem' }}>Azione</th>
+                        <th style={{ textAlign: 'left' }}>Latest JSON</th>
+                        <th style={{ textAlign: 'left' }}>Neo4j relations</th>
+                        <th style={{ textAlign: 'right', paddingRight: '1rem' }}>Action</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -163,7 +163,7 @@ export function EnrichGraphfyTable({
                                     color: 'var(--text-muted)',
                                 }}
                             >
-                                Nessun documento disponibile.
+                                No document available.
                             </td>
                         </tr>
                     ) : rows.map((row) => {
@@ -400,7 +400,7 @@ export default function EnrichGraphfy() {
                         style={{ width: '100%', paddingLeft: '2.5rem' }}
                         value={query}
                         onChange={(event) => setQuery(event.target.value)}
-                        placeholder="Filtra per documento o tender..."
+                        placeholder="Filter by document or tender…"
                     />
                 </div>
             </div>

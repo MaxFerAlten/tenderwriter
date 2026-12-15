@@ -20,21 +20,21 @@ export default function PortfolioStatsGrid({
     watchlistAvailable,
 }: PortfolioStatsGridProps) {
     return (
-        <dl className="observability-portfolio-metrics" aria-label="Riepilogo portfolio">
+        <dl className="observability-portfolio-metrics" aria-label="Portfolio summary">
             <div>
-                <dt>Gare monitorate</dt>
+                <dt>Monitored tenders</dt>
                 <dd data-testid="tracked-tenders-value">{overviewAvailable ? overview?.total_tenders ?? 0 : '—'}</dd>
             </div>
             <div>
-                <dt>Salute portfolio</dt>
+                <dt>Portfolio health</dt>
                 <dd data-testid="portfolio-health-value">
-                    {overviewAvailable ? overview?.portfolio_health || 'Non disponibile' : '—'}
+                    {overviewAvailable ? overview?.portfolio_health || 'Unavailable' : '—'}
                 </dd>
             </div>
             <div>
-                <dt>Colli di bottiglia</dt>
+                <dt>Bottlenecks</dt>
                 <dd data-testid="red-bottlenecks-value">
-                    {bottlenecksAvailable ? `${redCount} rossi · ${amberCount} ambra` : '—'}
+                    {bottlenecksAvailable ? `${redCount} red · ${amberCount} amber` : '—'}
                 </dd>
             </div>
             <div>

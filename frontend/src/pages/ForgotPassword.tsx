@@ -41,12 +41,12 @@ export default function ForgotPassword() {
         setMessage('');
 
         if (newPassword.length < 8) {
-            setError('La nuova password deve contenere almeno 8 caratteri.');
+            setError('The new password must contain at least 8 characters.');
             return;
         }
 
         if (newPassword !== confirmPassword) {
-            setError('Le password non coincidono.');
+            setError('Passwords do not match.');
             return;
         }
 
@@ -69,16 +69,16 @@ export default function ForgotPassword() {
     };
 
     const title = resetCompleted
-        ? 'Password aggiornata'
+        ? 'Password updated'
         : isResetMode
-            ? 'Imposta una nuova password'
+            ? 'Set a new password'
             : 'Reset password';
 
     const description = resetCompleted
-        ? 'La tua password locale e stata aggiornata. Ora puoi tornare al login ed entrare con la nuova password.'
+        ? 'Your local password has been updated. You can now return to login and sign in with the new password.'
         : isResetMode
-            ? 'Inserisci una nuova password locale per il tuo account TenderWriter.'
-            : 'Inserisci la tua email e ti invieremo un link per reimpostare la password.';
+            ? 'Enter a new local password for your TenderWriter account.'
+            : 'Enter your email and we will send you a link to reset the password.';
 
     return (
         <div className="auth-container">
@@ -129,7 +129,7 @@ export default function ForgotPassword() {
                                     <Mail className="input-icon" size={18} />
                                     <input
                                         type="email"
-                                        placeholder="tu@email.com"
+                                        placeholder="you@email.com"
                                         value={email}
                                         onChange={(e) => setEmail(e.target.value)}
                                         required
@@ -139,12 +139,12 @@ export default function ForgotPassword() {
                         ) : (
                             <>
                                 <div className="form-group">
-                                    <label>Nuova password</label>
+                                    <label>New password</label>
                                     <div className="input-wrapper">
                                         <Lock className="input-icon" size={18} />
                                         <input
                                             type="password"
-                                            placeholder="Almeno 8 caratteri"
+                                            placeholder="At least 8 characters"
                                             value={newPassword}
                                             onChange={(e) => setNewPassword(e.target.value)}
                                             required
@@ -154,12 +154,12 @@ export default function ForgotPassword() {
                                 </div>
 
                                 <div className="form-group">
-                                    <label>Conferma password</label>
+                                    <label>Confirm password</label>
                                     <div className="input-wrapper">
                                         <Lock className="input-icon" size={18} />
                                         <input
                                             type="password"
-                                            placeholder="Ripeti la nuova password"
+                                            placeholder="Repeat the new password"
                                             value={confirmPassword}
                                             onChange={(e) => setConfirmPassword(e.target.value)}
                                             required
@@ -175,7 +175,7 @@ export default function ForgotPassword() {
                             className="btn-primary auth-submit"
                             disabled={isLoading}
                         >
-                            {isLoading ? <Loader2 className="animate-spin" size={20} /> : (isResetMode ? 'Aggiorna password' : 'Invia link di reset')}
+                            {isLoading ? <Loader2 className="animate-spin" size={20} /> : (isResetMode ? 'Update password' : 'Send reset link')}
                             {!isLoading && <ArrowRight size={18} />}
                         </button>
                     </form>
@@ -187,13 +187,13 @@ export default function ForgotPassword() {
                         className="btn-primary auth-submit"
                         onClick={() => navigate('/login')}
                     >
-                        Vai al login
+                        Go to login
                         <ArrowRight size={18} />
                     </button>
                 )}
 
                 <div className="auth-footer">
-                    <p><Link to="/login">Torna al login</Link></p>
+                    <p><Link to="/login">Back to login</Link></p>
                 </div>
             </motion.div>
         </div>

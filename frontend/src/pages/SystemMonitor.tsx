@@ -243,7 +243,7 @@ export default function SystemMonitor() {
             return;
         }
 
-        setLogs("Container non rilevato dall'ops-agent: log live non disponibili.");
+        setLogs("Container not detected by ops-agent: live logs unavailable.");
     }, [selectedContainer, capabilities?.ops_monitoring.available, liveContainerByName]);
 
     const fetchLogs = async (name: string) => {
@@ -251,10 +251,10 @@ export default function SystemMonitor() {
             const { logs } = await systemApi.getLogs(name, 100);
             setLogs(logs);
         } catch (e) {
-            if (handleMonitoringFailure(e, 'Logs non disponibili in questo ambiente.')) {
+            if (handleMonitoringFailure(e, 'Logs unavailable in this environment.')) {
                 return;
             }
-            setLogs('Logs non disponibili in questo ambiente.');
+            setLogs('Logs unavailable in this environment.');
         }
     };
 
@@ -301,8 +301,8 @@ export default function SystemMonitor() {
             {!capabilities?.ops_monitoring.available && (
                 <div className="card" style={{ padding: '1.25rem' }}>
                     <p style={{ margin: 0, color: 'var(--text-muted)' }}>
-                        Il monitoraggio container è disabilitato o non disponibile in questo ambiente. Il backend resta operativo,
-                        ma le metriche live Docker passano solo tramite l&apos;ops-agent privilegiato.
+                        Container monitoring is disabled or unavailable in this environment. The backend remains operational,
+                        but live Docker metrics only pass through the privileged ops-agent.
                     </p>
                 </div>
             )}
@@ -386,7 +386,7 @@ export default function SystemMonitor() {
                 ))}
                 {containers.length === 0 && (
                     <div className="card">
-                        <p style={{ margin: 0, color: 'var(--text-muted)' }}>Nessun container allowlistato disponibile.</p>
+                        <p style={{ margin: 0, color: 'var(--text-muted)' }}>No allowlisted container available.</p>
                     </div>
                 )}
                 </div>

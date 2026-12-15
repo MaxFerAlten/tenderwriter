@@ -34,8 +34,8 @@ export default function OperationsTab({
             <section className="observability-operations-summary" aria-labelledby="observability-operations-title">
                 <div className="observability-section-heading">
                     <div>
-                        <h2 id="observability-operations-title">Azioni e stato dei job</h2>
-                        <p>Ricalcolo e ricostruzione della cronologia sono azioni distinte; il workspace è disponibile qui sotto.</p>
+                        <h2 id="observability-operations-title">Actions and job status</h2>
+                        <p>Recompute and history rebuild are separate actions; the workspace is available below.</p>
                     </div>
                     <span className="observability-health-badge" style={{ color: palette.accent, background: palette.soft }}>
                         {status}
@@ -49,7 +49,7 @@ export default function OperationsTab({
                         disabled={isRecomputing}
                     >
                         <RefreshCcw size={15} aria-hidden="true" />
-                        {isRecomputing && !isBackfilling ? 'Ricalcolo…' : 'Ricalcola KPI'}
+                        {isRecomputing && !isBackfilling ? 'Recomputing…' : 'Recompute KPI'}
                     </button>
                     <button
                         className="btn btn-secondary"
@@ -58,7 +58,7 @@ export default function OperationsTab({
                         disabled={isBackfilling}
                     >
                         <FileSearch size={15} aria-hidden="true" />
-                        {isBackfilling ? 'Ricostruzione…' : 'Ricostruisci cronologia'}
+                        {isBackfilling ? 'Rebuilding…' : 'Rebuild history'}
                     </button>
                     <button
                         className="btn btn-secondary"
@@ -67,11 +67,11 @@ export default function OperationsTab({
                         disabled={isRecomputing}
                     >
                         <RefreshCcw size={15} aria-hidden="true" />
-                        Aggiorna dati
+                        Refresh data
                     </button>
                     {tender && (
                         <Link className="btn btn-secondary" to={`/observability-kpi/${tender.id}/operational-workspace`}>
-                            Apri workspace completo
+                            Open full workspace
                         </Link>
                     )}
                 </div>
@@ -84,30 +84,30 @@ export default function OperationsTab({
                 )}
 
                 <details className="observability-inline-disclosure">
-                    <summary>Dettagli ultimo job</summary>
+                    <summary>Latest job details</summary>
                     {analysisJob ? (
                         <dl className="observability-job-details">
-                            <div><dt>Identificativo</dt><dd>{analysisJob.job_id ?? 'Non disponibile'}</dd></div>
-                            <div><dt>Tipo</dt><dd>{analysisJob.job_type?.replace(/_/g, ' ') || 'Non disponibile'}</dd></div>
-                            <div><dt>Richiesto da</dt><dd>{analysisJob.requested_by || 'Non disponibile'}</dd></div>
-                            <div><dt>Priorità</dt><dd>{analysisJob.priority || 'Non indicata'}</dd></div>
-                            <div><dt>Motivo</dt><dd>{analysisJob.reason || 'Non specificato'}</dd></div>
-                            <div><dt>Avviato</dt><dd>{formatGeneratedAt(analysisJob.started_at)}</dd></div>
-                            <div><dt>Completato</dt><dd>{formatGeneratedAt(analysisJob.completed_at)}</dd></div>
-                            <div><dt>Creato</dt><dd>{formatGeneratedAt(analysisJob.created_at)}</dd></div>
-                            <div><dt>Aggiornato</dt><dd>{formatGeneratedAt(analysisJob.updated_at)}</dd></div>
-                            <div><dt>Ultimo snapshot</dt><dd>{formatGeneratedAt(analysisJob.latest_snapshot_generated_at)}</dd></div>
+                            <div><dt>Identifier</dt><dd>{analysisJob.job_id ?? 'Unavailable'}</dd></div>
+                            <div><dt>Type</dt><dd>{analysisJob.job_type?.replace(/_/g, ' ') || 'Unavailable'}</dd></div>
+                            <div><dt>Requested by</dt><dd>{analysisJob.requested_by || 'Unavailable'}</dd></div>
+                            <div><dt>Priority</dt><dd>{analysisJob.priority || 'Not set'}</dd></div>
+                            <div><dt>Reason</dt><dd>{analysisJob.reason || 'Not specified'}</dd></div>
+                            <div><dt>Started</dt><dd>{formatGeneratedAt(analysisJob.started_at)}</dd></div>
+                            <div><dt>Completed</dt><dd>{formatGeneratedAt(analysisJob.completed_at)}</dd></div>
+                            <div><dt>Created</dt><dd>{formatGeneratedAt(analysisJob.created_at)}</dd></div>
+                            <div><dt>Updated</dt><dd>{formatGeneratedAt(analysisJob.updated_at)}</dd></div>
+                            <div><dt>Latest snapshot</dt><dd>{formatGeneratedAt(analysisJob.latest_snapshot_generated_at)}</dd></div>
                         </dl>
                     ) : (
-                        <p className="observability-empty">Non ci sono job registrati per questa gara.</p>
+                        <p className="observability-empty">No jobs recorded for this tender.</p>
                     )}
                 </details>
             </section>
 
             <details className="observability-disclosure">
-                <summary>Workspace operativo {tender ? `· ${tender.title}` : ''}</summary>
+                <summary>Operational workspace {tender ? `· ${tender.title}` : ''}</summary>
                 <div className="observability-disclosure-body">
-                    <Suspense fallback={<p className="observability-empty">Caricamento workspace…</p>}>
+                    <Suspense fallback={<p className="observability-empty">Loading workspace…</p>}>
                         <OperationalWorkspacePanel tender={tender} onDataChanged={onRefresh} />
                     </Suspense>
                 </div>

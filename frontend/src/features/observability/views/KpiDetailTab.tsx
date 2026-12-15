@@ -24,35 +24,35 @@ function KpiAuditDetails({ score }: { score: KpiScore }) {
 
     return (
         <details className="observability-inline-disclosure">
-            <summary>Provenienza, evidenze e formula</summary>
+            <summary>Provenance, evidence and formula</summary>
             <dl className="observability-job-details">
-                <div><dt>Origine</dt><dd>{score.source_type || score.provenance || 'Non disponibile'}</dd></div>
-                <div><dt>Confidenza</dt><dd>{formatConfidenceValue(score.confidence)}</dd></div>
-                <div><dt>Formula</dt><dd>{score.formula_version || 'Non specificata'}</dd></div>
-                <div><dt>Modello</dt><dd>{score.model_version || 'Non specificato'}</dd></div>
-                <div><dt>Prompt</dt><dd>{score.prompt_version || 'Non specificato'}</dd></div>
+                <div><dt>Source</dt><dd>{score.source_type || score.provenance || 'Unavailable'}</dd></div>
+                <div><dt>Confidence</dt><dd>{formatConfidenceValue(score.confidence)}</dd></div>
+                <div><dt>Formula</dt><dd>{score.formula_version || 'Not specified'}</dd></div>
+                <div><dt>Model</dt><dd>{score.model_version || 'Not specified'}</dd></div>
+                <div><dt>Prompt</dt><dd>{score.prompt_version || 'Not specified'}</dd></div>
             </dl>
             {evidences.length > 0 && (
                 <>
-                    <h4>Evidenze</h4>
+                    <h4>Evidence</h4>
                     <ul>{evidences.map((evidence, index) => <li key={`${score.kpi_code}-evidence-${index}`}>{evidence}</li>)}</ul>
                 </>
             )}
             {score.criticalities.length > 0 && (
                 <>
-                    <h4>Criticità</h4>
+                    <h4>Criticalities</h4>
                     <ul>{score.criticalities.map((item, index) => <li key={`${score.kpi_code}-criticality-${index}`}>{item}</li>)}</ul>
                 </>
             )}
             {recommendations.length > 0 && (
                 <>
-                    <h4>Raccomandazioni</h4>
+                    <h4>Recommendations</h4>
                     <ul>{recommendations.map((item, index) => <li key={`${score.kpi_code}-recommendation-${index}`}>{item}</li>)}</ul>
                 </>
             )}
             {(score.semantic || score.shadow) && (
                 <details className="observability-inline-disclosure">
-                    <summary>Dettagli valutazione semantic e shadow</summary>
+                    <summary>Semantic and shadow evaluation details</summary>
                     <pre>{JSON.stringify({ semantic: score.semantic, shadow: score.shadow }, null, 2)}</pre>
                 </details>
             )}
@@ -68,7 +68,7 @@ export default function KpiDetailTab({ snapshot, analysisJob: _analysisJob, tend
         <div>
             <div style={{ marginBottom: '1.5rem' }}>
                 <h3 style={{ margin: '0 0 1rem 0', fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <Gauge size={16} color="#38bdf8" /> KPI qualitativi
+                    <Gauge size={16} color="#38bdf8" /> Qualitative KPIs
                 </h3>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 17.5rem), 1fr))', gap: '1rem' }}>
                     {qualitativeKpis.map((kpi) => {
@@ -139,7 +139,7 @@ export default function KpiDetailTab({ snapshot, analysisJob: _analysisJob, tend
                                     </p>
                                 )}
                                 <p style={{ margin: '0.6rem 0 0 0', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                                    Confidenza: {formatConfidenceValue(kpi.confidence)} · Formula: {kpi.formula_version || 'non specificata'}
+                                    Confidence: {formatConfidenceValue(kpi.confidence)} · Formula: {kpi.formula_version || 'not specified'}
                                 </p>
                                 <KpiAuditDetails score={kpi} />
                             </div>
@@ -150,7 +150,7 @@ export default function KpiDetailTab({ snapshot, analysisJob: _analysisJob, tend
 
             <div>
                 <h3 style={{ margin: '0 0 1rem 0', fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <Gauge size={16} color="#38bdf8" /> KPI operativi
+                    <Gauge size={16} color="#38bdf8" /> Operational KPIs
                 </h3>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem' }}>
                     {operationalKpis.map((kpi) => {
@@ -175,7 +175,7 @@ export default function KpiDetailTab({ snapshot, analysisJob: _analysisJob, tend
                                         {formatScoreValue(kpi.value)}
                                     </div>
                                     <div style={{ marginTop: '0.35rem', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                                        {kpi.recommendation || kpi.label || 'Raccomandazione non disponibile.'}
+                                        {kpi.recommendation || kpi.label || 'No recommendation available.'}
                                     </div>
                                 </div>
                                 <KpiAuditDetails score={kpi} />
@@ -187,7 +187,7 @@ export default function KpiDetailTab({ snapshot, analysisJob: _analysisJob, tend
 
             {snapshot && (
                 <details className="observability-inline-disclosure observability-payload-disclosure">
-                    <summary>Snapshot completo (audit tecnico)</summary>
+                    <summary>Full snapshot (technical audit)</summary>
                     <pre>{JSON.stringify(snapshot, null, 2)}</pre>
                 </details>
             )}

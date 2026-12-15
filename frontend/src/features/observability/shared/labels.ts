@@ -1,31 +1,31 @@
 export const PHASE_LABELS: Record<string, string> = {
-    S0: 'Nuova opportunità',
+    S0: 'New opportunity',
     S1: 'Go / No-Go',
-    S2: 'Pianificazione offerta',
-    S3: 'Richiesta contributi',
-    S4: 'Raccolta e coordinamento',
-    S5: 'Verifica qualitativa e tecnica',
-    S6: 'Rilavorazione e chiarimenti',
-    S7: 'Bozza integrata',
-    S8: 'Verifica di conformità',
-    S9: 'Invio',
-    S10: 'Chiarimenti post-invio',
-    S11: 'Aggiudicata',
-    S12: 'Persa',
-    S13: 'Esclusa / ritirata / no-bid',
+    S2: 'Proposal planning',
+    S3: 'Contribution request',
+    S4: 'Collection and coordination',
+    S5: 'Qualitative and technical review',
+    S6: 'Rework and clarifications',
+    S7: 'Integrated draft',
+    S8: 'Compliance check',
+    S9: 'Submission',
+    S10: 'Post-submission clarifications',
+    S11: 'Awarded',
+    S12: 'Lost',
+    S13: 'Excluded / withdrawn / no-bid',
 };
 
 export function phaseLabel(phase: string | null): string {
-    if (!phase) return 'Fase non disponibile';
+    if (!phase) return 'Phase unavailable';
     return PHASE_LABELS[phase] || phase;
 }
 
 export function semanticStatusLabel(status: string | null | undefined): string {
     switch (status) {
         case 'official':
-            return 'semantic ufficiale';
+            return 'official semantic';
         case 'fallback':
-            return 'semantic di fallback';
+            return 'fallback semantic';
         case 'shadow':
             return 'semantic shadow';
         default:
@@ -36,34 +36,34 @@ export function semanticStatusLabel(status: string | null | undefined): string {
 export function analysisJobLabel(jobStatus: string | null | undefined): string {
     switch (jobStatus) {
         case 'not_requested':
-            return 'Nessun job disponibile';
+            return 'No job available';
         case 'queued':
-            return 'In coda';
+            return 'Queued';
         case 'running':
-            return 'In esecuzione';
+            return 'Running';
         case 'succeeded':
-            return 'Completato';
+            return 'Completed';
         case 'failed':
-            return 'Fallito';
+            return 'Failed';
         case 'degraded':
-            return 'Servizio degradato';
+            return 'Degraded service';
         default:
-            return jobStatus ? 'Stato sconosciuto' : 'Nessun job disponibile';
+            return jobStatus ? 'Unknown status' : 'No job available';
     }
 }
 
 export function forecastSignalLabel(signalType: string | null | undefined): string {
     switch (signalType) {
         case 'predicted':
-            return 'Previsione stimata';
+            return 'Estimated forecast';
         case 'calibrated':
-            return 'Previsione calibrata';
+            return 'Calibrated forecast';
         case 'locked':
-            return 'Esito acquisito';
+            return 'Outcome locked';
         case 'not_ready':
-            return 'Previsione in attesa';
+            return 'Forecast pending';
         default:
-            return signalType || 'Segnale non disponibile';
+            return signalType || 'Signal unavailable';
     }
 }
 
@@ -74,7 +74,7 @@ export function forecastMethodLabel(metadata: {
 } | null | undefined): string {
     const engine = metadata?.forecast_engine_active;
     if (!engine) {
-        return 'Metodo non disponibile';
+        return 'Method unavailable';
     }
 
     const isHeuristic = engine.toLowerCase().includes('heuristic');
@@ -82,9 +82,9 @@ export function forecastMethodLabel(metadata: {
         || metadata.forecast_fallback_reason === 'markov_dataset_insufficient';
 
     if (isHeuristic && markovUnavailable) {
-        return 'Euristico · Markov non disponibile';
+        return 'Heuristic · Markov unavailable';
     }
-    return isHeuristic ? 'Euristico' : engine;
+    return isHeuristic ? 'Heuristic' : engine;
 }
 
 export function forecastFallbackLabel(reason: string | null | undefined): string | null {
@@ -92,7 +92,7 @@ export function forecastFallbackLabel(reason: string | null | undefined): string
         return null;
     }
     if (reason === 'markov_dataset_insufficient') {
-        return 'Markov non disponibile: dati insufficienti';
+        return 'Markov unavailable: insufficient data';
     }
     return reason.replace(/_/g, ' ');
 }
@@ -100,11 +100,11 @@ export function forecastFallbackLabel(reason: string | null | undefined): string
 export function forecastScenarioLabel(name: string | null | undefined): string | null {
     switch (name) {
         case 'pause_or_stop':
-            return 'Pausa o stop';
+            return 'Pause or stop';
         case 'extended_rework':
-            return 'Rilavorazione';
+            return 'Rework';
         case 'submit_on_time':
-            return 'Invio nei tempi';
+            return 'On-time submission';
         case null:
         case undefined:
             return null;

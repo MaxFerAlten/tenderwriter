@@ -58,11 +58,11 @@ interface ObservabilitySectionsProps {
 }
 
 const SECTIONS: { id: ObservabilitySection; label: string }[] = [
-    { id: 'overview', label: 'In breve' },
-    { id: 'analysis', label: 'Analisi' },
-    { id: 'timeline', label: 'Percorso' },
-    { id: 'operations', label: 'Operazioni' },
-    { id: 'portfolio', label: 'Portafoglio' },
+    { id: 'overview', label: 'At a glance' },
+    { id: 'analysis', label: 'Analysis' },
+    { id: 'timeline', label: 'Timeline' },
+    { id: 'operations', label: 'Operations' },
+    { id: 'portfolio', label: 'Portfolio' },
 ];
 
 export default function ObservabilitySections({
@@ -99,7 +99,7 @@ export default function ObservabilitySections({
 }: ObservabilitySectionsProps) {
     return (
         <div className="observability-sections">
-            <nav className="observability-tabs" aria-label="Sezioni della gara">
+            <nav className="observability-tabs" aria-label="Tender sections">
                 {SECTIONS.map((section) => (
                     <button
                         key={section.id}
@@ -132,15 +132,15 @@ export default function ObservabilitySections({
                             selectedHealth={selectedHealth}
                         />
                         <details className="observability-disclosure">
-                            <summary>Previsione e azioni raccomandate</summary>
+                            <summary>Forecast and recommended actions</summary>
                             <div className="observability-disclosure-body">
                                 <ForecastTab forecast={forecast} analysisJob={analysisJob} tender={tender} />
                             </div>
                         </details>
                         <details className="observability-disclosure">
-                            <summary>Conformità e requisiti</summary>
+                            <summary>Compliance and requirements</summary>
                             <div className="observability-disclosure-body">
-                                <Suspense fallback={<p className="observability-empty">Caricamento requisiti…</p>}>
+                                <Suspense fallback={<p className="observability-empty">Loading requirements…</p>}>
                                     <ComplianceDrilldownPanel
                                         tenderDetail={tenderDetail}
                                         workspace={workspace}
@@ -150,27 +150,27 @@ export default function ObservabilitySections({
                             </div>
                         </details>
                         <details className="observability-disclosure">
-                            <summary>Diagnostica e metadati</summary>
+                            <summary>Diagnostics and metadata</summary>
                             <div className="observability-disclosure-body">
                                 {diagnostics ? (
                                     <>
                                         <p>{diagnostics.summary}</p>
                                         {diagnostics.findings.length > 0
                                             ? <ul>{diagnostics.findings.map((finding, index) => <li key={`finding-${index}`}>{finding}</li>)}</ul>
-                                            : <p className="observability-empty">Nessun riscontro diagnostico.</p>}
+                                            : <p className="observability-empty">No diagnostic findings.</p>}
                                         <details className="observability-inline-disclosure">
-                                            <summary>Metadati tecnici completi</summary>
+                                            <summary>Full technical metadata</summary>
                                             <pre>{JSON.stringify(diagnostics.analysis_metadata, null, 2)}</pre>
                                         </details>
                                         <details className="observability-inline-disclosure">
-                                            <summary>Payload diagnostica completo (audit)</summary>
+                                            <summary>Full diagnostic payload (audit)</summary>
                                             <pre>{JSON.stringify(diagnostics, null, 2)}</pre>
                                         </details>
                                     </>
-                                ) : <p className="observability-empty">Diagnostica non disponibile.</p>}
+                                ) : <p className="observability-empty">Diagnostics unavailable.</p>}
                                 {forecast && (
                                     <details className="observability-inline-disclosure">
-                                        <summary>Payload forecast completo (audit)</summary>
+                                        <summary>Full forecast payload (audit)</summary>
                                         <pre>{JSON.stringify(forecast, null, 2)}</pre>
                                     </details>
                                 )}
@@ -182,9 +182,9 @@ export default function ObservabilitySections({
                 {activeSection === 'timeline' && (
                     <div className="observability-timeline">
                         <details className="observability-disclosure">
-                            <summary>Controlli del ciclo di vita</summary>
+                            <summary>Lifecycle controls</summary>
                             <div className="observability-disclosure-body">
-                                <Suspense fallback={<p className="observability-empty">Caricamento dei controlli…</p>}>
+                                <Suspense fallback={<p className="observability-empty">Loading controls…</p>}>
                                     <LifecycleControlPanel
                                         tender={tender}
                                         tenderDetail={tenderDetail}
@@ -195,14 +195,14 @@ export default function ObservabilitySections({
                             </div>
                         </details>
                         <details className="observability-disclosure">
-                            <summary>Cronologia e transizioni ({transitions?.history_items.length ?? 0} snapshot · {transitions?.items.length ?? 0} passaggi)</summary>
+                            <summary>History and transitions ({transitions?.history_items.length ?? 0} snapshot · {transitions?.items.length ?? 0} steps)</summary>
                             <div className="observability-disclosure-body">
-                                <Suspense fallback={<p className="observability-empty">Caricamento del percorso…</p>}>
+                                <Suspense fallback={<p className="observability-empty">Loading path…</p>}>
                                     <TransitionTimelinePanel transitions={transitions} />
                                 </Suspense>
                                 {transitions && (
                                     <details className="observability-inline-disclosure">
-                                        <summary>Payload transizioni e requisiti (audit)</summary>
+                                        <summary>Full transitions and requirements payload (audit)</summary>
                                         <pre>{JSON.stringify(transitions, null, 2)}</pre>
                                     </details>
                                 )}

@@ -112,7 +112,7 @@ const TRANSPORT_ERROR_PATTERNS: RegExp[] = [
 
 export function normalizeSearchErrorMessage(message: string): string {
     if (/copilot_session_not_active/i.test(message)) {
-        return 'Sessione Copilot non attiva: apri la sessione nell’app GitHub Copilot, invoca tenderwriter_copilot_bridge_connect e ripeti la ricerca. Mostro le fonti recuperate.';
+        return 'Copilot session not active: open the session in the GitHub Copilot app, invoke tenderwriter_copilot_bridge_connect and repeat the search. I will show the retrieved sources.';
     }
     if (TRANSPORT_ERROR_PATTERNS.some((pattern) => pattern.test(message))) {
         return 'Could not reach the backend. Make sure the API server is running on port 8000.';
@@ -121,13 +121,13 @@ export function normalizeSearchErrorMessage(message: string): string {
 }
 
 const SEARCH_METADATA_LABELS: Record<string, string> = {
-    section_title: 'Sezione',
-    page_number: 'Pagina',
-    filename: 'Documento',
-    doc_type: 'Tipo',
-    tender_id: 'Gara',
-    procedure_label: 'Procedura',
-    fact_sheet_status: 'Stato verifica',
+    section_title: 'Section',
+    page_number: 'Page',
+    filename: 'Document',
+    doc_type: 'Type',
+    tender_id: 'Tender',
+    procedure_label: 'Procedure',
+    fact_sheet_status: 'Verification status',
 };
 
 export function getVisibleSearchMetadata(metadata: Record<string, unknown>): Array<[string, string | number | boolean]> {
@@ -331,7 +331,7 @@ export default function RAGSearch() {
             return;
         }
 
-        if (!window.confirm('Azzerare tutta la cronologia delle ricerche?')) {
+        if (!window.confirm('Clear all search history?')) {
             return;
         }
 
@@ -680,17 +680,17 @@ export default function RAGSearch() {
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', marginBottom: '1.5rem', color: 'var(--text-primary)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                         <History size={18} />
-                        <h3 style={{ fontSize: '1.1rem', margin: 0 }}>Cronologia</h3>
+                        <h3 style={{ fontSize: '1.1rem', margin: 0 }}>History</h3>
                     </div>
                     <button
                         className="btn btn-ghost btn-sm"
                         onClick={handleClearHistory}
                         disabled={history.length === 0 || isClearingHistory}
-                        title="Azzera cronologia"
+                        title="Clear history"
                         style={{ gap: '0.35rem', opacity: history.length === 0 ? 0.55 : 1 }}
                     >
                         {isClearingHistory ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
-                        {isClearingHistory ? 'Pulisco...' : 'Azzera'}
+                        {isClearingHistory ? 'Clearing...' : 'Clear'}
                     </button>
                 </div>
 
@@ -867,9 +867,9 @@ export default function RAGSearch() {
                             >
                                 <div className="modal-header">
                                     <div>
-                                        <h3 style={{ margin: 0 }}>Su quale tender cerco?</h3>
+                                        <h3 style={{ margin: 0 }}>Which tender am I searching?</h3>
                                         <p className="page-subtitle" style={{ margin: '0.45rem 0 0 0' }}>
-                                            Hai scope <strong>Global</strong>. Suggerimenti basati sulla query:
+                                            You have <strong>Global</strong> scope. Suggestions based on the query:
                                         </p>
                                     </div>
                                     <button className="btn btn-icon btn-ghost" onClick={handleScopeModalCancel}>
@@ -879,12 +879,12 @@ export default function RAGSearch() {
                                 <div className="modal-body" style={{ display: 'grid', gap: '0.6rem' }}>
                                     {scopeModalState.loading && (
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text-muted)' }}>
-                                            <Loader2 size={16} className="spin" /> Analisi candidati…
+                                            <Loader2 size={16} className="spin" /> Analyzing candidates…
                                         </div>
                                     )}
                                     {!scopeModalState.loading && scopeModalState.candidates.length === 0 && (
                                         <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                                            Nessun tender compatibile rilevato. Puoi procedere con ricerca globale.
+                                            No compatible tender detected. You can proceed with a global search.
                                         </div>
                                     )}
                                     {!scopeModalState.loading && scopeModalState.candidates.map((cand) => (
@@ -904,12 +904,12 @@ export default function RAGSearch() {
                                     ))}
                                 </div>
                                 <div className="modal-footer" style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
-                                    <button className="btn btn-ghost" onClick={handleScopeModalCancel}>Annulla</button>
+                                    <button className="btn btn-ghost" onClick={handleScopeModalCancel}>Cancel</button>
                                     <button
                                         className="btn btn-primary"
                                         onClick={() => handleScopeModalPick(GLOBAL_SEARCH_SCOPE)}
                                     >
-                                        Ricerca globale
+                                        Global search
                                     </button>
                                 </div>
                             </motion.div>
@@ -986,14 +986,14 @@ export default function RAGSearch() {
 
                                     <div className="card" style={{ padding: '1rem' }}>
                                         <div style={{ marginBottom: '0.9rem' }}>
-                                            <h4 style={{ margin: 0, fontSize: '0.98rem' }}>Contesto documento</h4>
+                                            <h4 style={{ margin: 0, fontSize: '0.98rem' }}>Document context</h4>
                                             <p style={{ margin: '0.35rem 0 0 0', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-                                                Usa l&apos;intero PDF ingestito (ricostruito dai chunk in Markdown) come contesto per ricerca e riassunti, invece dei soli chunk estratti.
+                                                Use the entire ingested PDF (rebuilt from Markdown chunks) as the context for search and summaries, instead of only the extracted chunks.
                                             </p>
                                         </div>
                                         <div style={{ display: 'grid', gap: '0.9rem' }}>
                                             <label style={{ display: 'grid', gap: '0.35rem' }}>
-                                                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>Documento</span>
+                                                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>Document</span>
                                                 <select
                                                     data-testid="search-document-select"
                                                     value={draftSearchSettings.documentId != null ? String(draftSearchSettings.documentId) : ''}
@@ -1011,19 +1011,19 @@ export default function RAGSearch() {
                                                         fontSize: '0.85rem',
                                                     }}
                                                 >
-                                                    <option value="">— seleziona un documento —</option>
+                                                    <option value="">— select a document —</option>
                                                     {ragDocuments.map((doc) => (
                                                         <option key={doc.id} value={String(doc.id)}>
-                                                            {doc.filename}{doc.tender_id != null ? ` (tender #${doc.tender_id})` : ' (libreria)'} · {doc.chunk_count} chunk
+                                                            {doc.filename}{doc.tender_id != null ? ` (tender #${doc.tender_id})` : ' (library)'} · {doc.chunk_count} chunk
                                                         </option>
                                                     ))}
                                                 </select>
                                             </label>
                                             <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.9rem' }}>
                                                 <div>
-                                                    <div style={{ color: 'var(--text-primary)', fontWeight: 700 }}>Ricerca e riassunto sull&apos;intero documento</div>
+                                                    <div style={{ color: 'var(--text-primary)', fontWeight: 700 }}>Search and summarize the entire document</div>
                                                     <div style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginTop: '0.25rem' }}>
-                                                        Richiede un documento selezionato. Il modello riceve il testo completo del file invece del retrieval per chunk.
+                                                        Requires a selected document. The model receives the full file text instead of per-chunk retrieval.
                                                     </div>
                                                 </div>
                                                 <input
@@ -1038,7 +1038,7 @@ export default function RAGSearch() {
                                             </label>
                                             {draftSearchSettings.contextMode === 'full_document' && draftSearchSettings.documentId == null && (
                                                 <p style={{ margin: 0, color: '#ef4444', fontSize: '0.8rem' }}>
-                                                    Seleziona un documento per usare l&apos;intero contesto.
+                                                    Select a document to use the full context.
                                                 </p>
                                             )}
                                         </div>
@@ -1279,7 +1279,7 @@ export default function RAGSearch() {
                                             onClick={applySettings}
                                             disabled={draftSearchSettings.contextMode === 'full_document' && draftSearchSettings.documentId == null}
                                         >
-                                            Applica impostazioni
+                                            Apply settings
                                         </button>
                                     </div>
                                 </div>
@@ -1413,8 +1413,8 @@ export default function RAGSearch() {
                                                         ? 'var(--accent-amber)'
                                                         : 'var(--text-muted)',
                                             }} title={result.sources.length > 0 && result.sources.every((source) => source === 'sparse')
-                                                ? 'Punteggio BM25 normalizzato al massimo della query'
-                                                : 'Pertinenza combinata dei retriever'}>
+                                                ? 'BM25 score normalized to the query maximum'
+                                                : 'Combined retriever relevance'}>
                                                 {getSearchScoreLabel(result)}
                                             </span>
                                         </div>

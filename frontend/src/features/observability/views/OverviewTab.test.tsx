@@ -65,22 +65,22 @@ describe('OverviewTab KPI summary', () => {
             makeScore('Q', 91, 'green'),
         ]));
 
-        expect(html).toContain('Qualità complessiva');
+        expect(html).toContain('Overall quality');
         expect(html).toContain('91.0');
-        expect(html).toContain('Efficienza operativa');
+        expect(html).toContain('Operational efficiency');
         expect(html).toContain('77.0');
-        expect(html).toContain('Copertura requisiti');
+        expect(html).toContain('Requirements coverage');
         expect(html).toContain('12.0');
-        expect(html).toContain('scala 0–100');
-        expect(html).toContain('Punteggio di copertura, non conteggio documenti.');
+        expect(html).toContain('0–100 scale');
+        expect(html).toContain('Coverage score, not a document count.');
         expect(html).not.toContain('/24');
     });
 
     it('marks missing KPI values as unavailable and unknown rather than zero', () => {
         const html = renderOverview(makeSnapshot([makeScore('A1', null, 'unknown')]));
 
-        expect(html).toContain('Dato non disponibile');
-        expect(html).toContain('Stato sconosciuto');
+        expect(html).toContain('Data unavailable');
+        expect(html).toContain('Status unknown');
         expect(html).toMatch(/data-testid="summary-score-Q"[^>]*>—<\/strong>/);
         expect(html).toMatch(/data-testid="summary-score-E"[^>]*>—<\/strong>/);
     });

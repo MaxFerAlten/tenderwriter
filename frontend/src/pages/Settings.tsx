@@ -48,11 +48,11 @@ interface RAGHealth {
 let tempIdCounter = -1;
 
 const ANONYMIZER_ENTITY_OPTIONS = [
-    { key: 'PERSON', label: 'Persone' },
-    { key: 'ORGANIZATION', label: 'Organizzazioni' },
-    { key: 'LOCATION', label: 'Luoghi' },
-    { key: 'CODICE_FISCALE', label: 'Codice fiscale' },
-    { key: 'PARTITA_IVA', label: 'Partita IVA' },
+    { key: 'PERSON', label: 'People' },
+    { key: 'ORGANIZATION', label: 'Organizations' },
+    { key: 'LOCATION', label: 'Locations' },
+    { key: 'CODICE_FISCALE', label: 'Tax code' },
+    { key: 'PARTITA_IVA', label: 'VAT number' },
     { key: 'IBAN', label: 'IBAN' },
 ] as const;
 
@@ -72,9 +72,9 @@ const DEFAULT_ANONYMIZER_POLICY: AnonymizerPolicyData = {
 
 const ROUTE_POLICY_OPTIONS = ['tender', 'opencode'] as const;
 const GATEWAY_METHOD_OPTIONS = [
-    { value: 'llama_cpp', label: 'Metodo attuale (llama.cpp / LM Studio)' },
+    { value: 'llama_cpp', label: 'Current method (llama.cpp / LM Studio)' },
     { value: 'openrouter', label: 'OpenRouter' },
-    { value: 'copilot_cli', label: 'GitHub Copilot (sessione app)' },
+    { value: 'copilot_cli', label: 'GitHub Copilot (app session)' },
 ] as const;
 
 type GatewayConnectionMethod = (typeof GATEWAY_METHOD_OPTIONS)[number]['value'];
@@ -93,7 +93,7 @@ const getGatewayProviderForMethod = (method: GatewayConnectionMethod): string =>
     method === 'openrouter' ? 'openrouter' : method === 'copilot_cli' ? 'copilot' : 'llama';
 
 const formatGatewayMethodLabel = (method: GatewayConnectionMethod): string =>
-    method === 'openrouter' ? 'OpenRouter' : method === 'copilot_cli' ? 'GitHub Copilot (sessione app)' : 'Metodo attuale';
+    method === 'openrouter' ? 'OpenRouter' : method === 'copilot_cli' ? 'GitHub Copilot (app session)' : 'Current method';
 
 const normalizeGatewayTarget = (target: GatewayTarget): GatewayTarget => {
     const connectionMethod = getGatewayConnectionMethod(target);
@@ -252,7 +252,7 @@ const Settings: FC = () => {
             setAnonymizerAuditEntries(audit);
             setAnonymizerLastRagDebug(lastRagDebug);
         } catch (err) {
-            setAnonymizerError(err instanceof Error ? err.message : 'Impossibile caricare il modulo anonymizer.');
+            setAnonymizerError(err instanceof Error ? err.message : 'Unable to load the anonymizer module.');
         } finally {
             setAnonymizerLoading(false);
         }
@@ -269,7 +269,7 @@ const Settings: FC = () => {
             });
             setAnonymizerEffectivePolicy(effective);
         } catch (err) {
-            setAnonymizerError(err instanceof Error ? err.message : 'Impossibile calcolare la policy effettiva.');
+            setAnonymizerError(err instanceof Error ? err.message : 'Unable to compute the effective policy.');
         }
     };
 
@@ -284,7 +284,7 @@ const Settings: FC = () => {
             setGatewayTargets(sorted);
             savedTargetsRef.current = sorted.map((t) => ({ ...t })); // deep copy snapshot
         } catch {
-            setGwError('Impossibile caricare le configurazioni del gateway.');
+            setGwError('Unable to load gateway configurations.');
         } finally {
             setGwLoading(false);
         }
@@ -305,7 +305,7 @@ const Settings: FC = () => {
                 extension_installed: null,
                 session_connected: false,
                 base_url: null,
-                message: err instanceof Error ? err.message : 'Bridge Copilot non raggiungibile.',
+                message: err instanceof Error ? err.message : 'Copilot bridge unreachable.',
             });
         } finally {
             setCopilotLoading(false);
@@ -361,11 +361,11 @@ const Settings: FC = () => {
             setSaveResult({
                 tone: 'success',
                 message: routeKey === 'global'
-                    ? 'GitHub Copilot è attivo per AI Search globale.'
-                    : 'GitHub Copilot è attivo come provider Tender.',
+                    ? 'GitHub Copilot is active for global AI Search.'
+                    : 'GitHub Copilot is active as the Tender provider.',
             });
         } catch (err) {
-            setCopilotActionError(err instanceof Error ? err.message : 'Non è stato possibile attivare GitHub Copilot.');
+            setCopilotActionError(err instanceof Error ? err.message : 'GitHub Copilot could not be activated.');
         } finally {
             setCopilotTargetSaving(false);
         }
@@ -381,7 +381,7 @@ const Settings: FC = () => {
             const capabilities = await systemApi.getCapabilities();
             setSystemCapabilities(capabilities);
         } catch (err) {
-            setCapabilitiesError(err instanceof Error ? err.message : 'Impossibile rilevare le capability infrastrutturali.');
+            setCapabilitiesError(err instanceof Error ? err.message : 'Unable to detect infrastructure capabilities.');
         } finally {
             setCapabilitiesLoading(false);
         }
@@ -412,19 +412,19 @@ const Settings: FC = () => {
     const handleAddTarget = () => {
         const connectionMethod = getGatewayConnectionMethod(gwForm);
         if (!gwForm.base_url) {
-            setGwError('Base URL obbligatoria');
+            setGwError('Base URL is required');
             return;
         }
         if (connectionMethod === 'copilot_cli' && !copilotStatus?.authenticated) {
-            setGwError('Autentica prima il tuo account GitHub Copilot.');
+            setGwError('Authenticate your GitHub Copilot account first.');
             return;
         }
         if (connectionMethod === 'openrouter' && !gwForm.model_name) {
-            setGwError('Per OpenRouter devi indicare il modello.');
+            setGwError('OpenRouter requires a model name.');
             return;
         }
         if (connectionMethod === 'openrouter' && !gwForm.api_key) {
-            setGwError('Per OpenRouter devi inserire la API key.');
+            setGwError('OpenRouter requires an API key.');
             return;
         }
         setGwError(null);
@@ -447,7 +447,7 @@ const Settings: FC = () => {
         setGatewayTargets((prev) => [...prev, newTarget].sort((a, b) => a.priority - b.priority));
         setSaveResult({
             tone: 'warning',
-            message: 'Target aggiunto in bozza locale. Premi "Salva Impostazioni" per salvarlo davvero nel database.',
+            message: 'Target added as a local draft. Press "Save Settings" to persist it in the database.',
         });
         setGwForm((f) => ({
             ...f,
@@ -535,7 +535,7 @@ const Settings: FC = () => {
     const addTenderPolicyOverride = () => {
         const tenderId = Number(policyDraftTenderId);
         if (!Number.isFinite(tenderId) || tenderId <= 0) {
-            setAnonymizerError('Tender ID non valido per la policy override.');
+            setAnonymizerError('Invalid Tender ID for the policy override.');
             return;
         }
         setAnonymizerError(null);
@@ -571,7 +571,7 @@ const Settings: FC = () => {
             setAnonymizerTestResult(result);
             await loadAnonymizerPanel();
         } catch (err) {
-            setAnonymizerTestError(err instanceof Error ? err.message : 'Test anonymizer fallito.');
+            setAnonymizerTestError(err instanceof Error ? err.message : 'Anonymizer test failed.');
         } finally {
             setAnonymizerTesting(false);
         }
@@ -589,7 +589,7 @@ const Settings: FC = () => {
         try {
             await authApi.updateProfile({ name: profileName, email: profileEmail });
         } catch (err) {
-            errors.push(err instanceof Error ? err.message : 'Errore salvataggio profilo');
+            errors.push(err instanceof Error ? err.message : 'Profile save error');
         }
 
         // 2) Save app settings
@@ -603,7 +603,7 @@ const Settings: FC = () => {
                     anonymizer_enabled: anonymizerEnabled,
                 });
         } catch (err) {
-            errors.push(err instanceof Error ? err.message : 'Errore salvataggio impostazioni app');
+            errors.push(err instanceof Error ? err.message : 'App settings save error');
         }
 
         // 3) Save LLM settings (admin only)
@@ -615,19 +615,19 @@ const Settings: FC = () => {
                     stop_tokens: llmStopTokens || null,
                 });
             } catch (err) {
-                errors.push(err instanceof Error ? err.message : 'Errore salvataggio LLM settings');
+                errors.push(err instanceof Error ? err.message : 'LLM settings save error');
             }
 
             try {
                 await anonymizerApi.updateConfig(anonymizerConfig);
             } catch (err) {
-                errors.push(err instanceof Error ? err.message : 'Errore salvataggio configurazione anonymizer');
+                errors.push(err instanceof Error ? err.message : 'Anonymizer configuration save error');
             }
 
             try {
                 await anonymizerApi.updatePolicy(anonymizerPolicy);
             } catch (err) {
-                errors.push(err instanceof Error ? err.message : 'Errore salvataggio policy anonymizer');
+                errors.push(err instanceof Error ? err.message : 'Anonymizer policy save error');
             }
         }
 
@@ -640,7 +640,7 @@ const Settings: FC = () => {
                     send_timeout: sendTimeout,
                 });
             } catch (err) {
-                warnings.push(err instanceof Error ? `Timeout salvati, ma non applicati live: ${err.message}` : 'Timeout salvati, ma hot-reload Nginx non disponibile.');
+                warnings.push(err instanceof Error ? `Timeouts saved but not applied live: ${err.message}` : 'Timeouts saved but Nginx hot-reload unavailable.');
             }
         }
 
@@ -654,14 +654,14 @@ const Settings: FC = () => {
             for (const t of current) {
                 const method = getGatewayConnectionMethod(t);
                 if (!t.base_url?.trim()) {
-                    errors.push(`Target gateway senza Base URL (${t.route_key})`);
+                    errors.push(`Gateway target without Base URL (${t.route_key})`);
                     continue;
                 }
                 if (method === 'openrouter' && !t.model_name?.trim()) {
-                    errors.push(`Target OpenRouter ${t.base_url} senza model_name`);
+                    errors.push(`OpenRouter target ${t.base_url} without model_name`);
                 }
                 if (method === 'openrouter' && !(t.api_key?.trim() || t.has_api_key)) {
-                    errors.push(`Target OpenRouter ${t.base_url} senza API key`);
+                    errors.push(`OpenRouter target ${t.base_url} without API key`);
                 }
             }
 
@@ -677,7 +677,7 @@ const Settings: FC = () => {
                     try {
                         await gatewayApi.deleteTarget(t.id);
                     } catch (err) {
-                        errors.push(`Errore cancellazione target ${t.base_url}`);
+                        errors.push(`Target deletion error ${t.base_url}`);
                     }
                 }
             }
@@ -701,7 +701,7 @@ const Settings: FC = () => {
                             metadata_json: {},
                         } as any);
                     } catch (err) {
-                        errors.push(`Errore creazione target ${t.base_url}`);
+                        errors.push(`Target creation error ${t.base_url}`);
                     }
                 }
             }
@@ -721,7 +721,7 @@ const Settings: FC = () => {
                         try {
                             await gatewayApi.updateTarget(t.id, updatePayload);
                         } catch (err) {
-                            errors.push(`Errore aggiornamento target ${t.base_url}`);
+                            errors.push(`Target update error ${t.base_url}`);
                         }
                     }
                 }
@@ -755,9 +755,9 @@ const Settings: FC = () => {
             const message = warnings.length > 0 ? `${errors.join(' · ')} · ${warnings.join(' · ')}` : errors.join(' · ');
             setSaveResult({ tone: 'error', message });
         } else if (warnings.length > 0) {
-            setSaveResult({ tone: 'warning', message: `Impostazioni salvate. ${warnings.join(' · ')}` });
+            setSaveResult({ tone: 'warning', message: `Settings saved. ${warnings.join(' · ')}` });
         } else {
-            setSaveResult({ tone: 'success', message: 'Tutte le impostazioni sono state salvate con successo!' });
+            setSaveResult({ tone: 'success', message: 'All settings saved successfully!' });
         }
         setIsSaving(false);
     };
@@ -786,7 +786,7 @@ const Settings: FC = () => {
                     style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: '180px', justifyContent: 'center' }}
                 >
                     {isSaving ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
-                    {isSaving ? 'Salvataggio...' : 'Salva Impostazioni'}
+                    {isSaving ? 'Saving…' : 'Save Settings'}
                 </button>
             </div>
 
@@ -940,7 +940,7 @@ const Settings: FC = () => {
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
                             <h2 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '1.1rem', color: 'var(--accent-blue)', margin: 0 }}>
                                 <Shield size={20} />
-                                Infrastruttura (Admin)
+                                Infrastructure (Admin)
                             </h2>
                             <button className="btn btn-ghost btn-sm" onClick={loadSystemCapabilities} disabled={capabilitiesLoading}>
                                 {capabilitiesLoading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
@@ -948,7 +948,7 @@ const Settings: FC = () => {
                             </button>
                         </div>
                         <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '1.5rem' }}>
-                            Configurazione avanzata dei componenti di sistema.
+                            Advanced configuration of system components.
                         </p>
 
                         {capabilitiesError && (
@@ -963,7 +963,7 @@ const Settings: FC = () => {
                                     <div>
                                         <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Ops Agent</div>
                                         <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                                            {systemCapabilities.ops_agent.reason || 'Servizio privilegiato interno disponibile.'}
+                                            {systemCapabilities.ops_agent.reason || 'Internal privileged service available.'}
                                         </div>
                                     </div>
                                     <span style={{ fontSize: '0.8rem', color: systemCapabilities.ops_agent.available ? '#10b981' : '#d97706' }}>
@@ -974,7 +974,7 @@ const Settings: FC = () => {
                                     <div>
                                         <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Live Nginx Apply</div>
                                         <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                                            {systemCapabilities.nginx_hot_reload.reason || 'I timeout possono essere applicati live sul container frontend.'}
+                                            {systemCapabilities.nginx_hot_reload.reason || 'Timeouts can be applied live on the frontend container.'}
                                         </div>
                                     </div>
                                     <span style={{ fontSize: '0.8rem', color: systemCapabilities.nginx_hot_reload.available ? '#10b981' : '#d97706' }}>
@@ -1010,8 +1010,8 @@ const Settings: FC = () => {
                             {/* Admin Toggle */}
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '1rem', background: 'var(--bg-glass)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-default)' }}>
                                 <div>
-                                    <h3 style={{ fontWeight: 600, fontSize: '0.9rem', margin: 0 }}>Utenza Tecnica Admin</h3>
-                                    <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0.25rem 0 0 0' }}>Abilita o disabilita l'utenza admin/admin</p>
+                                    <h3 style={{ fontWeight: 600, fontSize: '0.9rem', margin: 0 }}>Admin technical account</h3>
+                                    <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0.25rem 0 0 0' }}>Enable or disable the admin/admin account</p>
                                 </div>
                                 <label className="switch">
                                     <input
@@ -1047,9 +1047,9 @@ const Settings: FC = () => {
                                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.65rem' }}>
                                         <Github size={19} aria-hidden="true" />
                                         <div>
-                                            <h3 style={{ fontWeight: 600, fontSize: '0.9rem', margin: 0 }}>GitHub Copilot (sessione app)</h3>
+                                            <h3 style={{ fontWeight: 600, fontSize: '0.9rem', margin: 0 }}>GitHub Copilot (app session)</h3>
                                             <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0.3rem 0 0 0' }}>
-                                                Usa una sessione Copilot dell’app GitHub già aperta; non richiede login CLI né token da inserire.
+                                                Use an already-open GitHub Copilot app session; no CLI login or token needed.
                                             </p>
                                         </div>
                                     </div>
@@ -1057,16 +1057,16 @@ const Settings: FC = () => {
                                         className="btn btn-ghost btn-sm"
                                         onClick={() => void loadCopilotStatus()}
                                         disabled={copilotLoading}
-                                        aria-label="Aggiorna stato GitHub Copilot"
+                                        aria-label="Refresh GitHub Copilot status"
                                     >
                                         {copilotLoading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-                                        Aggiorna
+                                        Refresh
                                     </button>
                                 </div>
 
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', padding: '0.7rem 0.8rem', border: '1px solid var(--border-default)', borderRadius: 'var(--radius-sm)', background: 'var(--bg-secondary)' }}>
                                     <span style={{ minWidth: 0, overflowWrap: 'anywhere', fontSize: '0.83rem', color: 'var(--text-secondary)' }}>
-                                        {copilotStatus?.message || 'Verifica del bridge Copilot in corso.'}
+                                        {copilotStatus?.message || 'Checking the Copilot bridge.'}
                                     </span>
                                     <span
                                         role="status"
@@ -1086,18 +1086,18 @@ const Settings: FC = () => {
                                         }}
                                     >
                                         {copilotStatus?.state === 'connected'
-                                            ? 'Connesso'
+                                            ? 'Connected'
                                             : copilotStatus?.state === 'not_authenticated'
-                                                ? 'Accesso host richiesto'
+                                                ? 'Host sign-in required'
                                                 : copilotStatus?.state === 'not_connected'
-                                                    ? 'Sessione non collegata'
+                                                    ? 'Session not connected'
                                                     : copilotStatus?.state === 'not_active'
-                                                        ? 'Sessione non attiva'
+                                                        ? 'Session not active'
                                                     : copilotStatus?.state === 'not_installed'
-                                                        ? 'Estensione non disponibile'
+                                                        ? 'Extension unavailable'
                                                         : copilotStatus?.state === 'error'
-                                                            ? 'Bridge non disponibile'
-                                                            : 'Verifica…'}
+                                                            ? 'Bridge unavailable'
+                                                            : 'Checking…'}
                                     </span>
                                 </div>
 
@@ -1110,16 +1110,16 @@ const Settings: FC = () => {
                                 {copilotStatus?.auth_mode === 'session' && !copilotStatus.session_connected && (
                                     <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                                         {copilotStatus.state === 'not_active'
-                                            ? <>Sessione Copilot non attiva: apri la sessione nell’app GitHub Copilot e invoca <code>tenderwriter_copilot_bridge_connect</code>, poi ripeti la richiesta. Il relay attende la riconnessione per la richiesta corrente.</>
+                                            ? <>Copilot session not active: open the session in the GitHub Copilot app and invoke <code>tenderwriter_copilot_bridge_connect</code>, then repeat the request. The relay waits for reconnection for the current request.</>
                                             : copilotStatus.state === 'error'
-                                            ? <>Il relay host non risponde. Avvia <code>start_copilot_bridge.bat</code>; il watchdog lo riavvia automaticamente dopo l’installazione. Se la sessione app non è più collegata, invoca <code>tenderwriter_copilot_bridge_connect</code> e aggiorna lo stato.</>
-                                            : <>Avvia <code>build_and_start.bat</code>, apri nell’app GitHub Copilot la sessione da usare e invoca il tool <code>tenderwriter_copilot_bridge_connect</code>. Poi aggiorna questo stato.</>}
+                                            ? <>The host relay is not responding. Start <code>start_copilot_bridge.bat</code>; the watchdog restarts it automatically after installation. If the app session is no longer connected, invoke <code>tenderwriter_copilot_bridge_connect</code> and refresh the status.</>
+                                            : <>Start <code>build_and_start.bat</code>, open the session to use in the GitHub Copilot app and invoke the <code>tenderwriter_copilot_bridge_connect</code> tool. Then refresh this status.</>}
                                     </div>
                                 )}
 
                                 {copilotStatus?.auth_mode === 'host' && !copilotStatus.authenticated && (
                                     <div role="status" style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                                        Modalità CLI opzionale: autentica la CLI sul PC host, poi aggiorna lo stato.
+                                        Optional CLI mode: authenticate the CLI on the host PC, then refresh the status.
                                     </div>
                                 )}
 
@@ -1135,8 +1135,8 @@ const Settings: FC = () => {
                                         >
                                             {copilotTargetSaving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
                                             {gatewayTargets.some((target) => target.route_key === 'tender' && target.provider === 'copilot' && target.enabled)
-                                                ? 'Provider già attivo per Tender'
-                                                : 'Attiva per Tender'}
+                                                ? 'Provider already active for Tender'
+                                                : 'Activate for Tender'}
                                         </button>
                                         <button
                                             className="btn btn-ghost btn-sm"
@@ -1147,15 +1147,15 @@ const Settings: FC = () => {
                                         >
                                             {copilotTargetSaving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
                                             {gatewayTargets.some((target) => target.route_key === 'global' && target.provider === 'copilot' && target.enabled)
-                                                ? 'Provider già attivo per AI Search'
-                                                : 'Attiva per AI Search globale'}
+                                                ? 'Provider already active for AI Search'
+                                                : 'Activate for global AI Search'}
                                         </button>
                                         </>
                                     )}
                                 </div>
 
                                 <p style={{ fontSize: '0.76rem', lineHeight: 1.45, color: 'var(--text-muted)', margin: 0 }}>
-                                    Le richieste Tender useranno la sessione Copilot collegata e il modello selezionato nell’app. Durante una richiesta i tool esterni sono bloccati, ma la cronologia della sessione resta quella dell’app. Verifica le policy sui dati di gara prima di attivare il provider; nessun token o API key viene chiesto o mostrato qui.
+                                    Tender requests will use the connected Copilot session and the model selected in the app. During a request external tools are blocked, but the session history remains the app's. Verify data policies on tender data before activating the provider; no token or API key is requested or shown here.
                                 </p>
                             </div>
 
@@ -1164,12 +1164,12 @@ const Settings: FC = () => {
                                     <div>
                                         <h3 style={{ fontWeight: 600, fontSize: '0.9rem', margin: 0 }}>Privacy Gateway / Anonymizer</h3>
                                         <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0.35rem 0 0 0' }}>
-                                            Governa anonimizzazione, strategy, entita da mascherare e test rapido prima di usare LLM esterne.
+                                            Govern anonymization, strategy, entities to mask and quick testing before using external LLMs.
                                         </p>
                                     </div>
                                     <button className="btn btn-ghost btn-sm" onClick={loadAnonymizerPanel} disabled={anonymizerLoading}>
                                         {anonymizerLoading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-                                        Aggiorna
+                                        Refresh
                                     </button>
                                 </div>
 
@@ -1181,9 +1181,9 @@ const Settings: FC = () => {
 
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '1rem', background: 'rgba(14, 116, 144, 0.08)', borderRadius: 'var(--radius-md)', border: '1px solid rgba(14, 116, 144, 0.2)' }}>
                                     <div>
-                                        <h4 style={{ fontWeight: 600, fontSize: '0.9rem', margin: 0 }}>Anonymizer globale</h4>
+                                        <h4 style={{ fontWeight: 600, fontSize: '0.9rem', margin: 0 }}>Global anonymizer</h4>
                                         <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0.25rem 0 0 0' }}>
-                                            Se attivo, il backend prova a anonimizzare prima di usare route esterne e ripiega sull&apos;LLM interna in caso di errore.
+                                            When active, the backend tries to anonymize before using external routes and falls back to the internal LLM on error.
                                         </p>
                                     </div>
                                     <label className="switch">
@@ -1209,7 +1209,7 @@ const Settings: FC = () => {
                                         </select>
                                     </div>
                                     <div className="form-group">
-                                        <label className="form-label">TTL sessione (s)</label>
+                                        <label className="form-label">Session TTL (s)</label>
                                         <input
                                             type="number"
                                             className="form-input"
@@ -1219,7 +1219,7 @@ const Settings: FC = () => {
                                         />
                                     </div>
                                     <div className="form-group" style={{ gridColumn: 'span 2' }}>
-                                        <label className="form-label">Soglia confidence: {anonymizerConfig.min_confidence.toFixed(2)}</label>
+                                        <label className="form-label">Confidence threshold: {anonymizerConfig.min_confidence.toFixed(2)}</label>
                                         <input
                                             type="range"
                                             min={0}
@@ -1254,18 +1254,18 @@ const Settings: FC = () => {
                                             checked={anonymizerConfig.mask_cig}
                                             onChange={(e) => setAnonymizerConfig((prev) => ({ ...prev, mask_cig: e.target.checked }))}
                                         />
-                                        Maschera CIG
+                                        Mask CIG
                                     </label>
                                 </div>
 
                                 {anonymizerStats && (
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.75rem' }}>
                                         {[
-                                            { label: 'Richieste', value: anonymizerStats.requests },
-                                            { label: 'Sessioni', value: anonymizerStats.sessions },
-                                            { label: 'Entita rilevate', value: anonymizerStats.entities_detected },
+                                            { label: 'Requests', value: anonymizerStats.requests },
+                                            { label: 'Sessions', value: anonymizerStats.sessions },
+                                            { label: 'Entities detected', value: anonymizerStats.entities_detected },
                                             { label: 'Deanonymize', value: anonymizerStats.deanonymize_requests },
-                                            { label: 'Fallback backend', value: anonymizerStats.fallback_events ?? 0 },
+                                            { label: 'Backend fallback', value: anonymizerStats.fallback_events ?? 0 },
                                             { label: 'Faking requests', value: anonymizerStats.faking_requests ?? 0 },
                                         ].map((item) => (
                                             <div key={item.label} style={{ padding: '0.85rem 1rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-default)', background: 'var(--bg-secondary)' }}>
@@ -1286,9 +1286,9 @@ const Settings: FC = () => {
 
                                 <div style={{ display: 'grid', gap: '0.75rem', padding: '1rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-default)', background: 'var(--bg-secondary)' }}>
                                     <div>
-                                        <h4 style={{ fontWeight: 600, fontSize: '0.9rem', margin: 0 }}>Area test</h4>
+                                        <h4 style={{ fontWeight: 600, fontSize: '0.9rem', margin: 0 }}>Test area</h4>
                                         <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0.25rem 0 0 0' }}>
-                                            Prova la resa della configurazione corrente senza toccare il flusso utente.
+                                            Try the current configuration without touching the user flow.
                                         </p>
                                     </div>
                                     <textarea
@@ -1301,17 +1301,17 @@ const Settings: FC = () => {
                                     <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
                                         <button className="btn btn-primary btn-sm" onClick={handleRunAnonymizerTest} disabled={anonymizerTesting || !anonymizerTestInput.trim()}>
                                             {anonymizerTesting ? <Loader2 size={14} className="animate-spin" /> : <Shield size={14} />}
-                                            Test Anonimizzazione
+                                            Run anonymization test
                                         </button>
                                         {anonymizerTestError && <span style={{ color: '#ef4444', fontSize: '0.85rem' }}>{anonymizerTestError}</span>}
                                     </div>
                                     {anonymizerTestResult && (
                                         <div style={{ display: 'grid', gap: '0.75rem' }}>
                                             <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                                                Sessione: <strong style={{ color: 'var(--text-primary)' }}>{anonymizerTestResult.session_id}</strong>
+                                                Session: <strong style={{ color: 'var(--text-primary)' }}>{anonymizerTestResult.session_id}</strong>
                                             </div>
                                             <div style={{ padding: '0.85rem 1rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-default)', background: '#0f172a', color: '#e2e8f0', fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}>
-                                                {anonymizerTestResult.chunk?.anonymized_text || anonymizerTestResult.chunks?.map((item) => item.anonymized_text).join('\n\n---\n\n') || 'Nessun output'}
+                                                {anonymizerTestResult.chunk?.anonymized_text || anonymizerTestResult.chunks?.map((item) => item.anonymized_text).join('\n\n---\n\n') || 'No output'}
                                             </div>
                                         </div>
                                     )}
@@ -1321,13 +1321,13 @@ const Settings: FC = () => {
                                     <div>
                                         <h4 style={{ fontWeight: 600, fontSize: '0.9rem', margin: 0 }}>Policy Privacy V3</h4>
                                         <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0.25rem 0 0 0' }}>
-                                            Definisci la regola di default, gli override per route e gli override mirati per tender.
+                                            Define the default rule, route overrides and targeted tender overrides.
                                         </p>
                                     </div>
 
                                     <div style={{ display: 'grid', gap: '0.75rem' }}>
                                         <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr', gap: '0.75rem', alignItems: 'center' }}>
-                                            <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>Default globale</div>
+                                            <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>Global default</div>
                                             <select
                                                 className="form-select"
                                                 value={anonymizerPolicy.default.mode || ''}
@@ -1387,7 +1387,7 @@ const Settings: FC = () => {
 
                                     <div style={{ display: 'grid', gap: '0.75rem' }}>
                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
-                                            <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>Override per Tender</div>
+                                            <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>Tender overrides</div>
                                             <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                                                 <input
                                                     type="number"
@@ -1398,13 +1398,13 @@ const Settings: FC = () => {
                                                     style={{ width: '140px' }}
                                                 />
                                                 <button className="btn btn-primary btn-sm" onClick={addTenderPolicyOverride}>
-                                                    <Plus size={14} /> Aggiungi
+                                                    <Plus size={14} /> Add
                                                 </button>
                                             </div>
                                         </div>
 
                                         {Object.keys(anonymizerPolicy.tenders).length === 0 && (
-                                            <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Nessun override tender configurato.</div>
+                                            <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>No tender overrides configured.</div>
                                         )}
 
                                         {Object.entries(anonymizerPolicy.tenders)
@@ -1436,7 +1436,7 @@ const Settings: FC = () => {
                                                         <option value="enabled">enabled</option>
                                                         <option value="disabled">disabled</option>
                                                     </select>
-                                                    <button className="btn btn-ghost btn-sm" onClick={() => removeTenderPolicyOverride(tenderKey)} title="Rimuovi override">
+                                                    <button className="btn btn-ghost btn-sm" onClick={() => removeTenderPolicyOverride(tenderKey)} title="Remove override">
                                                         <Trash2 size={16} />
                                                     </button>
                                                 </div>
@@ -1446,9 +1446,9 @@ const Settings: FC = () => {
 
                                 <div style={{ display: 'grid', gap: '1rem', padding: '1rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-default)', background: 'var(--bg-secondary)' }}>
                                     <div>
-                                        <h4 style={{ fontWeight: 600, fontSize: '0.9rem', margin: 0 }}>Policy Effettiva</h4>
+                                        <h4 style={{ fontWeight: 600, fontSize: '0.9rem', margin: 0 }}>Effective policy</h4>
                                         <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0.25rem 0 0 0' }}>
-                                            Verifica come il backend risolve davvero il routing privacy per route e tender selezionati.
+                                            Check how the backend actually resolves privacy routing for the selected route and tender.
                                         </p>
                                     </div>
 
@@ -1465,7 +1465,7 @@ const Settings: FC = () => {
                                         <input
                                             type="number"
                                             className="form-input"
-                                            placeholder="Tender ID opzionale"
+                                            placeholder="Optional Tender ID"
                                             value={policyPreviewTenderId}
                                             onChange={(e) => setPolicyPreviewTenderId(e.target.value === '' ? '' : Number(e.target.value))}
                                         />
@@ -1501,14 +1501,14 @@ const Settings: FC = () => {
 
                                 <div style={{ display: 'grid', gap: '0.75rem', padding: '1rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-default)', background: 'var(--bg-secondary)' }}>
                                     <div>
-                                        <h4 style={{ fontWeight: 600, fontSize: '0.9rem', margin: 0 }}>Audit Recente</h4>
+                                        <h4 style={{ fontWeight: 600, fontSize: '0.9rem', margin: 0 }}>Recent audit</h4>
                                         <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0.25rem 0 0 0' }}>
-                                            Ultimi eventi di routing privacy, test e operazioni admin sensibili.
+                                            Latest privacy-routing, test and sensitive admin operations events.
                                         </p>
                                     </div>
 
                                     {anonymizerAuditEntries.length === 0 && (
-                                        <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Nessun evento audit disponibile.</div>
+                                        <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>No audit events available.</div>
                                     )}
 
                                     {anonymizerAuditEntries.map((entry) => (
@@ -1520,15 +1520,15 @@ const Settings: FC = () => {
                                                 </div>
                                             </div>
                                             <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                                                {entry.created_at ? new Date(entry.created_at).toLocaleString('it-IT') : 'timestamp n/a'}
+                                                {entry.created_at ? new Date(entry.created_at).toLocaleString('en-GB') : 'timestamp n/a'}
                                                 {' · '}route {entry.route_key || 'n/a'}
                                                 {' · '}llm {entry.llm_route || 'n/a'}
                                                 {' · '}provider {entry.target_provider || 'n/a'}
                                             </div>
                                             <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                                                utente {entry.user_email || 'system'}
+                                                user {entry.user_email || 'system'}
                                                 {entry.session_token ? ` · session ${entry.session_token}` : ''}
-                                                {entry.error_message ? ` · errore ${entry.error_message}` : ''}
+                                                {entry.error_message ? ` · error ${entry.error_message}` : ''}
                                             </div>
                                         </div>
                                     ))}
@@ -1537,19 +1537,19 @@ const Settings: FC = () => {
                                 <div style={{ display: 'grid', gap: '0.75rem', padding: '1rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-default)', background: 'var(--bg-secondary)' }}>
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
                                         <div>
-                                            <h4 style={{ fontWeight: 600, fontSize: '0.9rem', margin: 0 }}>Ultima Request RAG Anonimizzata</h4>
+                                            <h4 style={{ fontWeight: 600, fontSize: '0.9rem', margin: 0 }}>Last anonymized RAG request</h4>
                                             <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0.25rem 0 0 0' }}>
-                                                Viewer admin-only del prompt gia anonimizzato inviato dal backend nell&apos;ultimo routing RAG.
+                                                Admin-only viewer of the already-anonymized prompt sent by the backend in the last RAG routing.
                                             </p>
                                         </div>
                                         <button className="btn btn-ghost btn-sm" onClick={loadAnonymizerPanel} disabled={anonymizerLoading}>
-                                            <RefreshCw size={14} /> Aggiorna
+                                            <RefreshCw size={14} /> Refresh
                                         </button>
                                     </div>
 
                                     {!anonymizerLastRagDebug && (
                                         <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                                            Nessuna trace disponibile. Esegui prima una query RAG e poi aggiorna questa sezione.
+                                            No trace available. Run a RAG query first, then refresh this section.
                                         </div>
                                     )}
 
@@ -1557,7 +1557,7 @@ const Settings: FC = () => {
                                         <div style={{ display: 'grid', gap: '0.75rem' }}>
                                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.75rem' }}>
                                                 {[
-                                                    { label: 'Timestamp', value: new Date(anonymizerLastRagDebug.timestamp).toLocaleString('it-IT') },
+                                                    { label: 'Timestamp', value: new Date(anonymizerLastRagDebug.timestamp).toLocaleString('en-GB') },
                                                     { label: 'Mode', value: anonymizerLastRagDebug.mode },
                                                     { label: 'Route', value: anonymizerLastRagDebug.route_key },
                                                     { label: 'LLM Route', value: anonymizerLastRagDebug.llm_route },
@@ -1581,7 +1581,7 @@ const Settings: FC = () => {
                                             </div>
 
                                             <div style={{ padding: '0.85rem 1rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-default)', background: '#0f172a', color: '#e2e8f0' }}>
-                                                <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginBottom: '0.5rem' }}>Prompt variables anonimizzate</div>
+                                                <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginBottom: '0.5rem' }}>Anonymized prompt variables</div>
                                                 <pre style={{ margin: 0, fontFamily: 'monospace', fontSize: '0.8rem', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
                                                     {JSON.stringify(anonymizerLastRagDebug.anonymized_prompt_variables || {}, null, 2)}
                                                 </pre>
@@ -1596,12 +1596,12 @@ const Settings: FC = () => {
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                     <h3 style={{ fontWeight: 600, fontSize: '0.9rem', margin: 0 }}>AI Gateway Targets</h3>
                                     <button className="btn btn-ghost btn-sm" onClick={loadGatewayTargets} disabled={gwLoading}>
-                                        <RefreshCw size={14} /> Aggiorna
+                                        <RefreshCw size={14} /> Refresh
                                     </button>
                                 </div>
                                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                                    I target aggiunti qui compaiono subito nella lista, ma diventano persistenti solo dopo
-                                    aver premuto <strong>Salva Impostazioni</strong>.
+                                    Targets added here appear immediately in the list, but become persistent only after pressing{' '}
+                                    <strong>Save Settings</strong>.
                                 </div>
                                 {gwError && <div style={{ color: '#ef4444', fontSize: '0.85rem' }}>{gwError}</div>}
                                 <div style={{ display: 'grid', gap: '0.5rem' }}>
@@ -1624,7 +1624,7 @@ const Settings: FC = () => {
                                                     {t.route_key} · {formatGatewayMethodLabel(getGatewayConnectionMethod(t))}
                                                     {t.id < 0 && (
                                                         <span style={{ fontSize: '0.7rem', background: 'var(--accent-blue)', color: '#fff', padding: '0.1rem 0.4rem', borderRadius: '4px' }}>
-                                                            nuovo
+                                                            new
                                                         </span>
                                                     )}
                                                 </div>
@@ -1632,32 +1632,32 @@ const Settings: FC = () => {
                                                 <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                                                     prio {t.priority} · timeout {t.timeout_ms}ms · kind {t.target_kind} · anonymizer {t.use_anonymizer ? 'on' : 'off'}
                                                     {t.model_name ? ` · model ${t.model_name}` : ''}
-                                                    {t.has_api_key ? ' · API key configurata' : ''}
+                                                    {t.has_api_key ? ' · API key configured' : ''}
                                                 </div>
                                             </div>
                                             <button
                                                 className="btn btn-ghost btn-sm"
                                                 onClick={() => toggleTargetAnonymizer(t)}
-                                                title={t.use_anonymizer ? 'Disabilita anonymizer per questo target' : 'Abilita anonymizer per questo target'}
+                                                title={t.use_anonymizer ? 'Disable anonymizer for this target' : 'Enable anonymizer for this target'}
                                             >
                                                 <Shield size={16} color={t.use_anonymizer ? '#10b981' : 'var(--text-muted)'} />
                                             </button>
-                                            <button className="btn btn-ghost btn-sm" onClick={() => toggleEnable(t)} title="Abilita/Disabilita">
+                                            <button className="btn btn-ghost btn-sm" onClick={() => toggleEnable(t)} title="Enable/Disable">
                                                 {t.enabled ? <ToggleRight size={18} color="#10b981" /> : <ToggleLeft size={18} color="#ef4444" />}
                                             </button>
-                                            <button className="btn btn-ghost btn-sm" onClick={() => removeTarget(t.id)} title="Elimina">
+                                            <button className="btn btn-ghost btn-sm" onClick={() => removeTarget(t.id)} title="Delete">
                                                 <Trash2 size={16} />
                                             </button>
                                         </div>
                                     ))}
                                     {gatewayTargets.length === 0 && !gwLoading && (
-                                        <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Nessun target configurato.</div>
+                                        <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>No targets configured.</div>
                                     )}
                                 </div>
                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', alignItems: 'center' }}>
                                     <select className="form-select" value={gwForm.route_key} onChange={(e) => setGwForm({ ...gwForm, route_key: e.target.value })}>
                                         <option value="tender">tender</option>
-                                        <option value="global">AI Search globale</option>
+                                        <option value="global">Global AI Search</option>
                                         <option value="opencode">opencode</option>
                                     </select>
                                     <select
@@ -1682,17 +1682,17 @@ const Settings: FC = () => {
                                         ))}
                                     </select>
                                     <input className="form-input" placeholder="Base URL" value={gwForm.base_url || ''} onChange={(e) => setGwForm({ ...gwForm, base_url: e.target.value })} />
-                                    <input className="form-input" placeholder="Modello (opzionale)" value={gwForm.model_name || ''} onChange={(e) => setGwForm({ ...gwForm, model_name: e.target.value })} />
+                                    <input className="form-input" placeholder="Model (optional)" value={gwForm.model_name || ''} onChange={(e) => setGwForm({ ...gwForm, model_name: e.target.value })} />
                                     {getGatewayConnectionMethod(gwForm) !== 'copilot_cli' && (
                                         <input
                                             type="password"
                                             className="form-input"
-                                            placeholder={getGatewayConnectionMethod(gwForm) === 'openrouter' ? 'API key OpenRouter' : 'API key (solo se richiesta)'}
+                                            placeholder={getGatewayConnectionMethod(gwForm) === 'openrouter' ? 'API key OpenRouter' : 'API key (only if required)'}
                                             value={gwForm.api_key || ''}
                                             onChange={(e) => setGwForm({ ...gwForm, api_key: e.target.value })}
                                         />
                                     )}
-                                    <input type="number" className="form-input" placeholder="Priorità" value={gwForm.priority ?? 1} onChange={(e) => setGwForm({ ...gwForm, priority: Number(e.target.value) })} />
+                                    <input type="number" className="form-input" placeholder="Priority" value={gwForm.priority ?? 1} onChange={(e) => setGwForm({ ...gwForm, priority: Number(e.target.value) })} />
                                     <input type="number" className="form-input" placeholder="Timeout ms" value={gwForm.timeout_ms ?? 30000} onChange={(e) => setGwForm({ ...gwForm, timeout_ms: Number(e.target.value) })} />
                                     <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.85rem' }}>
                                         <input type="checkbox" checked={gwForm.enabled ?? true} onChange={(e) => setGwForm({ ...gwForm, enabled: e.target.checked })} />
@@ -1700,17 +1700,17 @@ const Settings: FC = () => {
                                     </label>
                                     <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.85rem' }}>
                                         <input type="checkbox" checked={gwForm.use_anonymizer ?? false} onChange={(e) => setGwForm({ ...gwForm, use_anonymizer: e.target.checked })} />
-                                        Usa anonymizer
+                                        Use anonymizer
                                     </label>
                                     <div style={{ gridColumn: 'span 2', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                                         {getGatewayConnectionMethod(gwForm) === 'copilot_cli'
-                                            ? 'Usa la sessione Copilot app collegata tramite tenderwriter_copilot_bridge_connect. Non inserire API key o token; collega la sessione nel riquadro dedicato.'
+                                            ? 'Use the connected app Copilot session via tenderwriter_copilot_bridge_connect. Do not enter API keys or tokens; connect the session in the dedicated panel.'
                                             : getGatewayConnectionMethod(gwForm) === 'openrouter'
-                                            ? 'Per OpenRouter puoi usare `https://openrouter.ai/api/v1` oppure l\'endpoint completo `https://openrouter.ai/api/v1/chat/completions`; il valore viene mantenuto come inserito. Seleziona il modello e inserisci la API key.'
-                                            : 'Il metodo attuale usa il flusso llama.cpp esistente, ma accetta anche endpoint OpenAI-compatible di LM Studio come `http://127.0.0.1:1234/v1/chat/completions`. Se il backend gira in Docker, gli indirizzi `localhost/127.0.0.1` vengono raggiunti automaticamente via `host.docker.internal`. La API key resta opzionale.'}
+                                            ? 'For OpenRouter you can use `https://openrouter.ai/api/v1` or the full endpoint `https://openrouter.ai/api/v1/chat/completions`; the value is kept as entered. Select the model and enter the API key.'
+                                            : 'The current method uses the existing llama.cpp flow but also accepts OpenAI-compatible LM Studio endpoints like `http://127.0.0.1:1234/v1/chat/completions`. If the backend runs in Docker, `localhost/127.0.0.1` addresses are reached automatically via `host.docker.internal`. The API key remains optional.'}
                                     </div>
                                     <button className="btn btn-primary btn-sm" onClick={handleAddTarget} style={{ gridColumn: 'span 2', justifySelf: 'flex-start' }}>
-                                        <Plus size={14} /> Aggiungi target
+                                        <Plus size={14} /> Add target
                                     </button>
                                 </div>
                             </div>
@@ -1727,7 +1727,7 @@ const Settings: FC = () => {
                         style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: '180px', justifyContent: 'center' }}
                     >
                         {isSaving ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
-                        {isSaving ? 'Salvataggio...' : 'Salva Impostazioni'}
+                        {isSaving ? 'Saving…' : 'Save Settings'}
                     </button>
                 </div>
             </div>

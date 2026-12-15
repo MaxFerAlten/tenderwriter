@@ -25,20 +25,20 @@
 flowchart TD
     START(( )) --> S0
 
-    S0["S0 Ingresso della gara"]
-    S1["S1 Decisione Go / No-Go"]
-    S2["S2 Pianificazione dell’offerta"]
-    S3["S3 Richiesta dei contributi"]
-    S4["S4 Coordinamento e raccolta"]
-    S5["S5 Revisione qualità e tecnica"]
-    S6["S6 Rilavorazione e chiarimenti"]
-    S7["S7 Bozza integrata"]
-    S8["S8 Verifica di conformità"]
-    S9["S9 Invio della gara"]
-    S10["S10 Chiarimenti dopo l’invio"]
-    S11["S11 Gara aggiudicata"]
-    S12["S12 Gara persa"]
-    S13["S13 Esclusa, ritirata o interrotta"]
+    S0["S0 Tender entry"]
+    S1["S1 Go / No-Go decision"]
+    S2["S2 Proposal planning"]
+    S3["S3 Contribution request"]
+    S4["S4 Coordination and collection"]
+    S5["S5 Quality and technical review"]
+    S6["S6 Rework and clarifications"]
+    S7["S7 Integrated draft"]
+    S8["S8 Compliance check"]
+    S9["S9 Tender submission"]
+    S10["S10 Post-submission clarifications"]
+    S11["S11 Tender awarded"]
+    S12["S12 Tender lost"]
+    S13["S13 Excluded, withdrawn or stopped"]
     FIN(( ))
 
     S0 -->|tender_document_ingested| S1

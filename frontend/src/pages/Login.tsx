@@ -25,7 +25,7 @@ export default function Login() {
         setError('');
 
         if (authMode === 'keycloak') {
-            setError('L’accesso con email/password è disabilitato in modalità SSO. Usa "Accedi con SSO".');
+            setError('Email/password login is disabled in SSO mode. Use "Sign in with SSO".');
             return;
         }
 
@@ -52,8 +52,8 @@ export default function Login() {
             >
                 <div className="auth-header">
                     <Sparkles size={40} color="#60a5fa" />
-                    <h1>Bentornato in TenderWriter</h1>
-                    <p>Accedi per continuare a gestire le tue gare d'appalto</p>
+                    <h1>Welcome back to TenderWriter</h1>
+                    <p>Sign in to continue managing your tenders</p>
                 </div>
 
                 {error && (
@@ -73,7 +73,7 @@ export default function Login() {
                             style={{ marginBottom: '1rem', background: '#0058CC' }}
                         >
                             <Shield size={18} />
-                            Accedi con SSO
+                            Sign in with SSO
                         </button>
 
                         {authMode === 'hybrid' && (
@@ -82,7 +82,7 @@ export default function Login() {
                                 margin: '0.5rem 0 1rem', color: '#64748b', fontSize: '0.85rem'
                             }}>
                                 <hr style={{ flex: 1, border: 'none', borderTop: '1px solid #334155' }} />
-                                oppure con email
+                                or with email
                                 <hr style={{ flex: 1, border: 'none', borderTop: '1px solid #334155' }} />
                             </div>
                         )}
@@ -94,7 +94,7 @@ export default function Login() {
                                 fontSize: '0.9rem',
                                 textAlign: 'center',
                             }}>
-                                In questa modalità l’accesso locale con email/password è disabilitato.
+                                In this mode local email/password login is disabled.
                             </p>
                         )}
                         </>
@@ -108,7 +108,7 @@ export default function Login() {
                                 <Mail className="input-icon" size={18} />
                                 <input
                                     type="email"
-                                    placeholder="tu@email.com"
+                                    placeholder="you@email.com"
                                     value={email}
                                     onChange={(e) => setEmail(e.target.value)}
                                     required
@@ -132,7 +132,7 @@ export default function Login() {
 
                         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '-0.25rem', marginBottom: '0.75rem' }}>
                             <Link to="/forgot-password" style={{ color: '#93c5fd', fontSize: '0.9rem', textDecoration: 'none' }}>
-                                Hai dimenticato la password?
+                                Forgot your password?
                             </Link>
                         </div>
 
@@ -141,14 +141,14 @@ export default function Login() {
                             className="btn-primary auth-submit"
                             disabled={isLoading}
                         >
-                            {isLoading ? <Loader2 className="animate-spin" size={20} /> : 'Accedi'}
+                            {isLoading ? <Loader2 className="animate-spin" size={20} /> : 'Sign in'}
                             {!isLoading && <ArrowRight size={18} />}
                         </button>
                     </form>
                 )}
 
                 <div className="auth-footer">
-                    <p>Non hai un account? <Link to="/register">Registrati</Link></p>
+                    <p>Don't have an account? <Link to="/register">Register</Link></p>
                     <p><Link to="/forgot-password">Reset password</Link></p>
                 </div>
             </motion.div>

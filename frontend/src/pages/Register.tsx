@@ -66,8 +66,8 @@ setSuccessMessage(response.message || 'Check your email for the OTP code.');
             >
                 <div className="auth-header">
                     <Sparkles size={40} color="#60a5fa" />
-                    <h1>Crea un account</h1>
-                    <p>Unisciti a TenderWriter per scrivere proposte vincenti</p>
+                    <h1>Create an account</h1>
+                    <p>Join TenderWriter to write winning proposals</p>
                 </div>
 
                 {error && (
@@ -95,12 +95,12 @@ setSuccessMessage(response.message || 'Check your email for the OTP code.');
                             exit={{ opacity: 0, x: 20 }}
                         >
                             <div className="form-group">
-                                <label>Nome completo</label>
+                                <label>Full name</label>
                                 <div className="input-wrapper">
                                     <UserIcon className="input-icon" size={18} />
                                     <input
                                         type="text"
-                                        placeholder="Mario Rossi"
+                                        placeholder="John Doe"
                                         value={name}
                                         onChange={(e) => setName(e.target.value)}
                                         required
@@ -114,7 +114,7 @@ setSuccessMessage(response.message || 'Check your email for the OTP code.');
                                     <Mail className="input-icon" size={18} />
                                     <input
                                         type="email"
-                                        placeholder="tu@email.com"
+                                        placeholder="you@email.com"
                                         value={email}
                                         onChange={(e) => setEmail(e.target.value)}
                                         required
@@ -142,12 +142,12 @@ setSuccessMessage(response.message || 'Check your email for the OTP code.');
                                 className="btn-primary auth-submit"
                                 disabled={isLoading}
                             >
-                                {isLoading ? <Loader2 className="animate-spin" size={20} /> : 'Registrati'}
+                                {isLoading ? <Loader2 className="animate-spin" size={20} /> : 'Register'}
                                 {!isLoading && <ArrowRight size={18} />}
                             </button>
 
                             <div className="auth-footer">
-                                <p>Hai già un account? <Link to="/login">Accedi</Link></p>
+                                <p>Already have an account? <Link to="/login">Sign in</Link></p>
                             </div>
                         </motion.form>
                     ) : (
@@ -180,13 +180,13 @@ setSuccessMessage(response.message || 'Check your email for the OTP code.');
                                 className="btn-primary auth-submit"
                                 disabled={isLoading || otp.length !== 6}
                             >
-                                {isLoading ? <Loader2 className="animate-spin" size={20} /> : 'Verifica e Accedi'}
+                                {isLoading ? <Loader2 className="animate-spin" size={20} /> : 'Verify and sign in'}
                                 {!isLoading && <ShieldCheck size={18} />}
                             </button>
 
                             <div className="auth-footer">
                                 <button type="button" className="btn-secondary" style={{ width: '100%' }} onClick={() => setStep(1)} disabled={isLoading}>
-                                    Torna indietro
+                                    Go back
                                 </button>
                             </div>
                         </motion.form>

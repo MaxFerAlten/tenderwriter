@@ -43,20 +43,20 @@ interface ObservedGraphState {
 const EDGE_LINE_PATTERN = /^(\s*)([A-Z0-9]+)(?:\(\(.*?\)\)|\[.*?\]|\{.*?\})?\s*-->(?:\|([^|]+)\|)?\s*([A-Z0-9]+)(?:\(\(.*?\)\)|\[.*?\]|\{.*?\})?\s*$/;
 
 export const CANONICAL_NODES: CanonicalNode[] = [
-    { id: 'S0', label: 'Ingresso della gara', tone: 'normal' },
-    { id: 'S1', label: 'Decisione Go / No-Go', tone: 'normal' },
-    { id: 'S2', label: 'Pianificazione dell’offerta', tone: 'normal' },
-    { id: 'S3', label: 'Richiesta dei contributi', tone: 'normal' },
-    { id: 'S4', label: 'Coordinamento e raccolta', tone: 'normal' },
-    { id: 'S5', label: 'Revisione qualità e tecnica', tone: 'normal' },
-    { id: 'S6', label: 'Rilavorazione e chiarimenti', tone: 'normal' },
-    { id: 'S7', label: 'Bozza integrata', tone: 'normal' },
-    { id: 'S8', label: 'Verifica di conformità', tone: 'normal' },
-    { id: 'S9', label: 'Invio della gara', tone: 'normal' },
-    { id: 'S10', label: 'Chiarimenti dopo l’invio', tone: 'normal' },
-    { id: 'S11', label: 'Gara aggiudicata', tone: 'won' },
-    { id: 'S12', label: 'Gara persa', tone: 'lost' },
-    { id: 'S13', label: 'Esclusa, ritirata o interrotta', tone: 'terminal' },
+    { id: 'S0', label: 'Tender entry', tone: 'normal' },
+    { id: 'S1', label: 'Go / No-Go decision', tone: 'normal' },
+    { id: 'S2', label: 'Proposal planning', tone: 'normal' },
+    { id: 'S3', label: 'Contribution request', tone: 'normal' },
+    { id: 'S4', label: 'Coordination and collection', tone: 'normal' },
+    { id: 'S5', label: 'Quality and technical review', tone: 'normal' },
+    { id: 'S6', label: 'Rework and clarifications', tone: 'normal' },
+    { id: 'S7', label: 'Integrated draft', tone: 'normal' },
+    { id: 'S8', label: 'Compliance check', tone: 'normal' },
+    { id: 'S9', label: 'Tender submission', tone: 'normal' },
+    { id: 'S10', label: 'Post-submission clarifications', tone: 'normal' },
+    { id: 'S11', label: 'Tender awarded', tone: 'won' },
+    { id: 'S12', label: 'Tender lost', tone: 'lost' },
+    { id: 'S13', label: 'Excluded, withdrawn or stopped', tone: 'terminal' },
 ];
 
 export const CANONICAL_EDGES: CanonicalEdge[] = [
@@ -343,7 +343,7 @@ function buildMermaidDiagram(
 
         if (visibleEvents.length) {
             const labelText = visibleEvents.length > 2
-                ? `${visibleEvents.length} eventi di esito`
+                ? `${visibleEvents.length} outcome events`
                 : visibleEvents.map(eventLabelIt).join(' · ');
             const label = wrapMermaidLabel(labelText);
             lines.push(`${indent}${from} -->|${label}| ${to}`);
@@ -409,7 +409,7 @@ export default function MarkovStateGraph({
             })
             .catch((error) => {
                 if (!disposed) {
-                    const message = error instanceof Error ? error.message : 'Impossibile caricare il modello del grafo.';
+                    const message = error instanceof Error ? error.message : 'Unable to load the graph template.';
                     setTemplateError(message);
                 }
             });
@@ -467,7 +467,7 @@ export default function MarkovStateGraph({
                 bindFunctions?.(hostRef.current);
             } catch (error) {
                 if (!disposed) {
-                    const message = error instanceof Error ? error.message : 'Impossibile disegnare il grafo.';
+                    const message = error instanceof Error ? error.message : 'Unable to render the graph.';
                     setRenderError(message);
                 }
             }
@@ -493,7 +493,7 @@ export default function MarkovStateGraph({
                     color: '#fecaca',
                 }}
             >
-                Errore nel disegno del grafo: {errorMessage}
+                Graph rendering error: {errorMessage}
             </div>
         );
     }
@@ -509,7 +509,7 @@ export default function MarkovStateGraph({
                     color: '#cbd5e1',
                 }}
             >
-                Caricamento del modello del grafo…
+                Loading the graph template…
             </div>
         );
     }

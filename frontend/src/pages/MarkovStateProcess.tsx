@@ -61,9 +61,9 @@ import {
 
 const MARKOV_VISUAL_MODE_STORAGE_KEY = 'tw.markov-state-process.visual-mode';
 const PAGE_TABS = [
-    { id: 'overview', label: 'In breve' },
-    { id: 'path', label: 'Percorso e requisiti' },
-    { id: 'model', label: 'Come funziona la previsione' },
+    { id: 'overview', label: 'At a glance' },
+    { id: 'path', label: 'Path and requirements' },
+    { id: 'model', label: 'How the forecast works' },
 ] as const;
 type PageTab = typeof PAGE_TABS[number]['id'];
 type DetailKey = 'snapshot' | 'diagnostics' | 'transitions' | 'forecast';
@@ -91,8 +91,8 @@ function getErrorMessage(error: unknown): string {
     const message = error instanceof Error ? error.message : '';
     const status = message.match(/\bHTTP\s*(\d{3})\b/i);
     return status
-        ? `La richiesta non è riuscita (HTTP ${status[1]}). Riprova tra poco.`
-        : 'Problema di rete o risposta non valida. Riprova tra poco.';
+        ? `Request failed (HTTP ${status[1]}). Please try again shortly.`
+        : 'Network problem or invalid response. Please try again shortly.';
 }
 
 function useMarkovTenderDetail(selectedTenderId: number | null): MarkovTenderDetailState {
@@ -173,19 +173,19 @@ function resolveInitialGraphVisualMode(): MarkovGraphVisualMode {
 }
 
 function formatDate(value: string | null | undefined): string {
-    if (!value) return 'Data non disponibile';
+    if (!value) return 'Date unavailable';
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return value;
-    return new Intl.DateTimeFormat('it-IT', {
+    return new Intl.DateTimeFormat('en-GB', {
         dateStyle: 'medium',
         timeStyle: 'short',
     }).format(date);
 }
 
 function formatValue(value: unknown): string {
-    if (value === null || value === undefined || value === '') return 'Non disponibile';
-    if (typeof value === 'boolean') return value ? 'Sì' : 'No';
-    if (Array.isArray(value)) return value.length ? value.map(formatValue).join(', ') : 'Nessuno';
+    if (value === null || value === undefined || value === '') return 'Unavailable';
+    if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+    if (Array.isArray(value)) return value.length ? value.map(formatValue).join(', ') : 'None';
     if (typeof value === 'object') return JSON.stringify(value, null, 2);
     return String(value);
 }
@@ -207,23 +207,23 @@ function getLeadingScenario(forecast: KpiForecast | null) {
 
 function normalizePriority(priority: string | null | undefined): string {
     switch ((priority || '').toLowerCase()) {
-        case 'high': return 'Alta';
-        case 'medium': return 'Media';
-        case 'low': return 'Bassa';
-        default: return 'Non indicata';
+        case 'high': return 'High';
+        case 'medium': return 'Medium';
+        case 'low': return 'Low';
+        default: return 'Not set';
     }
 }
 
 function diagnosisHeadline(diagnostics: KpiDiagnostics | null): string {
-    if (!diagnostics) return 'La diagnostica non è disponibile.';
+    if (!diagnostics) return 'Diagnostics unavailable.';
     const findings = diagnostics.findings || [];
     const unresolved = findings.find((finding) => /Semantic unresolved requirements:\s*(\d+)\/(\d+)/i.test(finding));
     const noSections = findings.some((finding) => /No proposal sections are available/i.test(finding));
     const unresolvedMatch = unresolved?.match(/(\d+)\/(\d+)/);
     if (unresolvedMatch && noSections) {
-        return `La salute è critica: ${unresolvedMatch[1]} requisiti su ${unresolvedMatch[2]} risultano ancora scoperti e non sono registrate sezioni dell’offerta.`;
+        return `Health is critical: ${unresolvedMatch[1]} of ${unresolvedMatch[2]} requirements are still uncovered and no proposal sections are recorded.`;
     }
-    return 'La diagnostica del motore è disponibile; consulta i riscontri dettagliati e i driver dei KPI.';
+    return 'Engine diagnostics available; review the detailed findings and KPI drivers.';
 }
 
 function renderError(label: string, message: string, onRetry?: () => void) {
@@ -234,14 +234,14 @@ function renderError(label: string, message: string, onRetry?: () => void) {
                 <strong>{label}</strong>
                 <p>{message}</p>
             </div>
-            {onRetry && <button className="btn btn-secondary btn-sm" type="button" onClick={onRetry}>Riprova</button>}
+            {onRetry && <button className="btn btn-secondary btn-sm" type="button" onClick={onRetry}>Retry</button>}
         </div>
     );
 }
 
 function ScenarioBars({ forecast }: { forecast: KpiForecast }) {
     if (forecast.scenarios.length === 0) {
-        return <p className="markov-muted">Il motore non ha restituito scenari previsionali.</p>;
+        return <p className="markov-muted">The engine returned no forecast scenarios.</p>;
     }
     return (
         <div className="markov-scenario-list">
@@ -261,20 +261,20 @@ function ScenarioBars({ forecast }: { forecast: KpiForecast }) {
                             <span
                                 className="markov-meter"
                                 role="meter"
-                                aria-label={`Probabilità: ${scenarioLabelIt(scenario.name)}`}
+                                aria-label={`Probability: ${scenarioLabelIt(scenario.name)}`}
                                 aria-valuemin={0}
                                 aria-valuemax={100}
                                 aria-valuenow={percent ?? 0}
                             >
                                 <span className={`markov-meter-fill ${kind}`} style={{ width: `${percent ?? 0}%` }} />
                             </span>
-                            <strong className="markov-scenario-value">{percent === null ? 'n/d' : `${percent.toLocaleString('it-IT', { maximumFractionDigits: 1 })}%`}</strong>
+                            <strong className="markov-scenario-value">{percent === null ? 'n/d' : `${percent.toLocaleString('en-GB', { maximumFractionDigits: 1 })}%`}</strong>
                             <ChevronDown size={15} aria-hidden="true" />
                         </summary>
                         <div className="markov-scenario-detail">
                             <p>{scenarioDescriptionIt(scenario.name, scenario.description)}</p>
-                            <p><strong>Confidenza dello scenario:</strong> {formatPercent(scenario.confidence)}</p>
-                            {scenario.recommended_action && <p><strong>Azione associata:</strong> {actionCopyIt(scenario.name, 'impact', scenario.recommended_action)}</p>}
+                            <p><strong>Scenario confidence:</strong> {formatPercent(scenario.confidence)}</p>
+                            {scenario.recommended_action && <p><strong>Associated action:</strong> {actionCopyIt(scenario.name, 'impact', scenario.recommended_action)}</p>}
                             {scenario.drivers.length > 0 && (
                                 <ul>{scenario.drivers.map((driver, index) => <li key={`${scenario.name}-driver-${index}`}>{forecastDriverIt(driver)}</li>)}</ul>
                             )}
@@ -287,7 +287,7 @@ function ScenarioBars({ forecast }: { forecast: KpiForecast }) {
 }
 
 function SnapshotTimeline({ history }: { history: KpiSnapshotHistoryItem[] }) {
-    if (!history.length) return <p className="markov-muted">Non sono disponibili snapshot storici per questa gara.</p>;
+    if (!history.length) return <p className="markov-muted">No historical snapshots available for this tender.</p>;
     const groups = groupSnapshotHistory(history);
     return (
         <ol className="markov-timeline">
@@ -299,35 +299,35 @@ function SnapshotTimeline({ history }: { history: KpiSnapshotHistoryItem[] }) {
                     <span className="markov-timeline-dot" aria-hidden="true" />
                     <time>
                         {formatDate(latest.generated_at)}
-                        {group.items.length > 1 && <> · intervallo {formatDate(oldest.generated_at)} — {formatDate(latest.generated_at)}</>}
+                        {group.items.length > 1 && <> · range {formatDate(oldest.generated_at)} — {formatDate(latest.generated_at)}</>}
                     </time>
                     <div className="markov-timeline-heading">
                         <strong>{phaseLabelIt(group.phase)}</strong>
                         <span className={`markov-badge ${healthClass(latest.health)}`}>{healthLabelIt(latest.health)}</span>
                         {group.items.length > 1 && <span className="markov-badge is-neutral">{group.items.length} snapshot</span>}
-                        {latest.reconstructed && <span className="markov-badge is-amber">Ricostruito</span>}
+                        {latest.reconstructed && <span className="markov-badge is-amber">Reconstructed</span>}
                     </div>
                     <p>{snapshotSummaryIt(latest.summary)}</p>
                     {group.items.length === 1 ? (
                         <div className="markov-inline-meta">
                             <span>Snapshot #{latest.snapshot_id}</span>
-                            <span>Fonte: {sourceLabelIt(latest.source_type)}</span>
-                            {latest.source_job_type && <span>Analisi: {latest.source_job_type}</span>}
-                            {latest.replay_until && <span>Replay fino al {formatDate(latest.replay_until)}</span>}
-                            {latest.replay_source_event_type && <span>Evento replay: {eventLabelIt(latest.replay_source_event_type)}</span>}
+                            <span>Source: {sourceLabelIt(latest.source_type)}</span>
+                            {latest.source_job_type && <span>Analysis: {latest.source_job_type}</span>}
+                            {latest.replay_until && <span>Replay until {formatDate(latest.replay_until)}</span>}
+                            {latest.replay_source_event_type && <span>Replay event: {eventLabelIt(latest.replay_source_event_type)}</span>}
                         </div>
                     ) : (
                         <details className="markov-snapshot-details">
-                            <summary>Mostra i {group.items.length} snapshot conservati</summary>
+                            <summary>Show the {group.items.length} retained snapshots</summary>
                             <div className="markov-snapshot-records">
                                 {group.items.map((item) => (
                                     <div key={item.snapshot_id}>
                                         <strong>Snapshot #{item.snapshot_id}</strong>
-                                        <span>{formatDate(item.generated_at)} · salute: {healthLabelIt(item.health)} · fonte: {sourceLabelIt(item.source_type)}</span>
+                                        <span>{formatDate(item.generated_at)} · health: {healthLabelIt(item.health)} · source: {sourceLabelIt(item.source_type)}</span>
                                         <p>{snapshotSummaryIt(item.summary)}</p>
-                                        {item.source_job_type && <span>Attività: {item.source_job_type}</span>}
-                                        {item.replay_until && <span>Replay fino al {formatDate(item.replay_until)}</span>}
-                                        {item.replay_source_event_type && <span>Evento replay: {eventLabelIt(item.replay_source_event_type)}</span>}
+                                        {item.source_job_type && <span>Activity: {item.source_job_type}</span>}
+                                        {item.replay_until && <span>Replay until {formatDate(item.replay_until)}</span>}
+                                        {item.replay_source_event_type && <span>Replay event: {eventLabelIt(item.replay_source_event_type)}</span>}
                                     </div>
                                 ))}
                             </div>
@@ -341,7 +341,7 @@ function SnapshotTimeline({ history }: { history: KpiSnapshotHistoryItem[] }) {
 }
 
 function TransitionList({ transitions }: { transitions: KpiTransitionItem[] }) {
-    if (!transitions.length) return <p className="markov-muted">Non risultano transizioni esplicite per questa gara.</p>;
+    if (!transitions.length) return <p className="markov-muted">No explicit transitions recorded for this tender.</p>;
     const groups = groupObservedTransitions(transitions);
     return (
         <div className="markov-transition-list">
@@ -350,9 +350,9 @@ function TransitionList({ transitions }: { transitions: KpiTransitionItem[] }) {
                     <summary>
                         <span className="markov-route">{group.from_state} <ArrowRight size={14} aria-hidden="true" /> {group.to_state}</span>
                         <span className="markov-transition-title">
-                            {[...new Set(group.items.map((item) => item.source_event_type).filter((event): event is string => Boolean(event)))].map(eventLabelIt).join(' · ') || 'Passaggio registrato'}
+                            {[...new Set(group.items.map((item) => item.source_event_type).filter((event): event is string => Boolean(event)))].map(eventLabelIt).join(' · ') || 'Recorded transition'}
                         </span>
-                        <span className="markov-badge is-neutral">{group.items.length} {group.items.length === 1 ? 'evento' : 'eventi'}</span>
+                        <span className="markov-badge is-neutral">{group.items.length} {group.items.length === 1 ? 'event' : 'events'}</span>
                         <ChevronDown size={15} aria-hidden="true" />
                     </summary>
                     <div className="markov-details-body">
@@ -364,12 +364,12 @@ function TransitionList({ transitions }: { transitions: KpiTransitionItem[] }) {
                                 </div>
                                 <p>{transitionCauseIt(item.source_event_type, item.cause)}</p>
                                 <dl className="markov-fact-grid">
-                                    <div><dt>Confidenza del driver</dt><dd>{formatPercent(item.confidence)}</dd></div>
-                                    <div><dt>Origine</dt><dd>{sourceLabelIt(item.source_type)}</dd></div>
-                                    <div><dt>Codice evento</dt><dd><code>{item.source_event_type || 'Non specificato'}</code></dd></div>
-                                    <div><dt>Entità collegata</dt><dd>{item.related_entity_id || 'Nessuna'}</dd></div>
+                                    <div><dt>Driver confidence</dt><dd>{formatPercent(item.confidence)}</dd></div>
+                                    <div><dt>Source</dt><dd>{sourceLabelIt(item.source_type)}</dd></div>
+                                    <div><dt>Event code</dt><dd><code>{item.source_event_type || 'Not specified'}</code></dd></div>
+                                    <div><dt>Linked entity</dt><dd>{item.related_entity_id || 'None'}</dd></div>
                                 </dl>
-                                {item.cause && <details><summary>Testo originale della causa</summary><p>{item.cause}</p></details>}
+                                {item.cause && <details><summary>Original cause text</summary><p>{item.cause}</p></details>}
                             </div>
                         ))}
                     </div>
@@ -381,26 +381,26 @@ function TransitionList({ transitions }: { transitions: KpiTransitionItem[] }) {
 
 function RequirementsList({ transitions }: { transitions: KpiTransitions | null }) {
     const items = transitions?.requirement_items || [];
-    if (!items.length) return <p className="markov-muted">La sincronizzazione non ha restituito driver collegati ai requisiti.</p>;
+    if (!items.length) return <p className="markov-muted">The synchronization returned no requirement-linked drivers.</p>;
     return (
         <div className="markov-requirements">
-            <p className="markov-muted">{items.length} requisiti monitorati. Sono ordinati per pressione sul percorso e priorità; nessuno viene escluso dall’elenco.</p>
+            <p className="markov-muted">{items.length} monitored requirements. Sorted by path pressure and priority; none is excluded from the list.</p>
             {items.map((item) => (
                 <details className="markov-requirement" key={item.external_requirement_id}>
                     <summary>
                         <span className={`markov-priority ${item.priority === 'high' ? 'is-high' : ''}`}>{normalizePriority(item.priority)}</span>
-                        <span className="markov-requirement-summary">{item.summary || 'Requisito senza descrizione'}</span>
+                        <span className="markov-requirement-summary">{item.summary || 'Requirement without description'}</span>
                         <span className="markov-badge is-unknown">{complianceStatusIt(item.compliance_status)}</span>
                         <ChevronDown size={15} aria-hidden="true" />
                     </summary>
                     <div className="markov-details-body">
                         <p>{requirementDriverIt(item.driver)}</p>
                         <dl className="markov-fact-grid">
-                            <div><dt>ID requisito</dt><dd>{item.external_requirement_id}</dd></div>
-                            <div><dt>Fase driver</dt><dd>{item.driver_phase ? `${item.driver_phase} · ${phaseLabelIt(item.driver_phase)}` : 'Non specificata'}</dd></div>
-                            <div><dt>Sezione collegata</dt><dd>{item.mapped_section_title || item.mapped_section_id || 'Nessuna'}</dd></div>
-                            <div><dt>Stato sezione</dt><dd>{item.section_status || 'Non disponibile'}</dd></div>
-                            <div><dt>Ultimo evento</dt><dd>{eventLabelIt(item.last_event_type)}</dd></div>
+                            <div><dt>Requirement ID</dt><dd>{item.external_requirement_id}</dd></div>
+                            <div><dt>Driver phase</dt><dd>{item.driver_phase ? `${item.driver_phase} · ${phaseLabelIt(item.driver_phase)}` : 'Not specified'}</dd></div>
+                            <div><dt>Linked section</dt><dd>{item.mapped_section_title || item.mapped_section_id || 'None'}</dd></div>
+                            <div><dt>Section status</dt><dd>{item.section_status || 'Unavailable'}</dd></div>
+                            <div><dt>Last event</dt><dd>{eventLabelIt(item.last_event_type)}</dd></div>
                         </dl>
                     </div>
                 </details>
@@ -412,7 +412,7 @@ function RequirementsList({ transitions }: { transitions: KpiTransitions | null 
 function TechnicalMetadata({ forecast, snapshot }: { forecast: KpiForecast | null; snapshot: KpiTenderSnapshot | null }) {
     const metadata = forecast?.analysis_metadata || snapshot?.analysis_metadata;
     const entries = metadataEntries(metadata);
-    if (!entries.length) return <p className="markov-muted">Metadati tecnici non disponibili.</p>;
+    if (!entries.length) return <p className="markov-muted">Technical metadata unavailable.</p>;
     return (
         <div className="markov-metadata-table">
             {entries.map(([key, value]) => (
@@ -439,20 +439,20 @@ function StateDefinitions() {
 }
 
 const STATE_EXPLANATIONS: Record<string, string> = {
-    S0: 'Opportunità presente; il documento di gara non è ancora stato acquisito.',
-    S1: 'Si valuta se partecipare (Go) o non presentare un’offerta (No-Go).',
-    S2: 'Il piano dell’offerta viene creato e approvato.',
-    S3: 'Si assegnano e si raccolgono i contributi richiesti.',
-    S4: 'I contributi vengono coordinati; può emergere un rischio di coordinamento.',
-    S5: 'La revisione può approvare il contributo o chiedere modifiche.',
-    S6: 'La rilavorazione torna alla revisione o viene riportata al coordinamento.',
-    S7: 'La bozza è integrata e pronta per la verifica di conformità.',
-    S8: 'Il gate può passare, fallire, aprire rilavorazioni o fermare la gara.',
-    S9: 'Invio registrato; può essere confermato, fallire o generare chiarimenti.',
-    S10: 'I chiarimenti post-invio vengono preparati, inviati e poi chiusi.',
-    S11: 'Esito terminale: gara aggiudicata.',
-    S12: 'Esito terminale: gara persa.',
-    S13: 'Esito terminale: gara esclusa, ritirata o interrotta.',
+    S0: 'Opportunity present; the tender document has not been ingested yet.',
+    S1: 'Deciding whether to participate (Go) or not to submit a proposal (No-Go).',
+    S2: 'The proposal plan is created and approved.',
+    S3: 'Contributions are requested and collected.',
+    S4: 'Contributions are coordinated; a coordination risk may emerge.',
+    S5: 'The review can approve the contribution or request changes.',
+    S6: 'Rework returns to review or is escalated back to coordination.',
+    S7: 'The draft is integrated and ready for the compliance check.',
+    S8: 'The gate can pass, fail, open rework or stop the tender.',
+    S9: 'Submission recorded; it can be confirmed, fail or trigger clarifications.',
+    S10: 'Post-submission clarifications are prepared, sent and then closed.',
+    S11: 'Terminal outcome: tender awarded.',
+    S12: 'Terminal outcome: tender lost.',
+    S13: 'Terminal outcome: tender excluded, withdrawn or stopped.',
 };
 
 function MarkovMatrix() {
@@ -465,42 +465,42 @@ function MarkovMatrix() {
 
     return (
         <div className="markov-matrix-content">
-            <div className="markov-matrix-counts" aria-label="Riepilogo del modello canonico">
-                <span><strong>{counts.states}</strong><small>stati</small></span>
-                <span><strong>{counts.transitions}</strong><small>passaggi distinti</small></span>
-                <span><strong>{counts.events}</strong><small>eventi definiti</small></span>
+            <div className="markov-matrix-counts" aria-label="Canonical model summary">
+                <span><strong>{counts.states}</strong><small>states</small></span>
+                <span><strong>{counts.transitions}</strong><small>distinct transitions</small></span>
+                <span><strong>{counts.events}</strong><small>defined events</small></span>
             </div>
-            <p className="markov-muted">I collegamenti strutturali “Inizio” e “Fine” completano il disegno e non sono conteggiati fra i passaggi tra stati.</p>
+            <p className="markov-muted">Structural "Start" and "End" links complete the diagram and are not counted among state transitions.</p>
             {[...byOrigin.entries()].map(([from, originGroups]) => (
                 <section className="markov-matrix-origin" key={from}>
                     <h4>
-                        Da {from === 'START' ? 'Inizio del percorso' : `${from} · ${phaseLabelIt(from)}`}
+                        From {from === 'START' ? 'path start' : `${from} · ${phaseLabelIt(from)}`}
                     </h4>
                     <div className="markov-matrix-wrap">
                         <table className="markov-matrix">
-                            <thead><tr><th>Destinazione</th><th>Eventi che causano il passaggio</th></tr></thead>
+                            <thead><tr><th>Destination</th><th>Events causing the transition</th></tr></thead>
                             <tbody>
                                 {originGroups.map((group) => (
                                     <tr className={`${group.isSelfLoop ? 'is-self-loop' : ''} ${group.isStructural ? 'is-structural' : ''}`} key={`${group.from}-${group.to}`}>
                                         <td>
                                             {group.isSelfLoop
-                                                ? <span className="markov-self-loop"><span aria-hidden="true">↻</span> Resta nello stato ({group.from})</span>
+                                                ? <span className="markov-self-loop"><span aria-hidden="true">↻</span> Stays in state ({group.from})</span>
                                                 : group.to === 'FIN'
-                                                    ? 'Fine del percorso'
+                                                    ? 'Path end'
                                                     : phaseLabelIt(group.to)}
                                         </td>
                                         <td>
                                             {group.events.length ? (
                                                 <div className="markov-event-chips">
                                                     {group.events.map((event) => (
-                                                        <span className="markov-event-chip" key={event} title={`Codice evento: ${event}`}>
+                                                        <span className="markov-event-chip" key={event} title={`Event code: ${event}`}>
                                                             <span>{eventLabelIt(event)}</span>
                                                             <code>{event}</code>
                                                         </span>
                                                     ))}
                                                 </div>
                                             ) : (
-                                                <span className="markov-muted">Collegamento strutturale</span>
+                                                <span className="markov-muted">Structural link</span>
                                             )}
                                         </td>
                                     </tr>
@@ -518,16 +518,16 @@ function ErrorDisclosure({ errors }: { errors: DetailErrors }) {
     const rows = Object.entries(errors) as Array<[DetailKey, string]>;
     if (!rows.length) return null;
     const labels: Record<DetailKey, string> = {
-        snapshot: 'Stato e indicatori',
-        diagnostics: 'Diagnostica',
-        transitions: 'Percorso e requisiti',
-        forecast: 'Previsione',
+        snapshot: 'State and indicators',
+        diagnostics: 'Diagnostics',
+        transitions: 'Path and requirements',
+        forecast: 'Forecast',
     };
     return (
         <div className="markov-endpoint-errors" role="status" aria-live="polite">
             <AlertTriangle size={17} aria-hidden="true" />
             <div>
-                <strong>Alcune informazioni non sono state caricate.</strong>
+                <strong>Some information failed to load.</strong>
                 <ul>{rows.map(([key, message]) => <li key={key}><strong>{labels[key]}:</strong> {message}</li>)}</ul>
             </div>
         </div>
@@ -603,7 +603,7 @@ export default function MarkovStateProcess() {
         return (
             <div className="markov-loading" role="status" aria-live="polite">
                 <div className="spinner" />
-                <span>Caricamento delle gare e dello stato del modello…</span>
+                <span>Loading tenders and model state…</span>
             </div>
         );
     }
@@ -612,16 +612,16 @@ export default function MarkovStateProcess() {
         return (
             <div className="animate-in markov-page" ref={pageRef}>
                 <header className="markov-page-heading">
-                    <div><h1 className="page-title">Stato della gara</h1><p className="page-subtitle">Percorso, previsione e motivi delle transizioni.</p></div>
+                    <div><h1 className="page-title">Tender state</h1><p className="page-subtitle">Path, forecast and transition reasons.</p></div>
                     <button className="btn btn-secondary" type="button" onClick={() => void portfolio.loadPortfolio(true)} disabled={portfolio.isRefreshing}>
-                        <RefreshCcw size={15} aria-hidden="true" /> Aggiorna gare
+                        <RefreshCcw size={15} aria-hidden="true" /> Refresh tenders
                     </button>
                 </header>
-                {portfolio.error ? renderError('Impossibile caricare il portfolio', 'Problema di rete o risposta non valida. Riprova tra poco.', () => void portfolio.loadPortfolio(true)) : (
+                {portfolio.error ? renderError('Unable to load the portfolio', 'Network problem or invalid response. Please try again shortly.', () => void portfolio.loadPortfolio(true)) : (
                     <div className="markov-empty">
                         <GitBranch size={28} aria-hidden="true" />
-                        <h2>Nessuna gara disponibile</h2>
-                        <p>Quando una gara viene sincronizzata, qui appariranno la fase attuale, la cronologia e gli indicatori.</p>
+                        <h2>No tenders available</h2>
+                        <p>Once a tender is synchronized, the current phase, history and indicators will appear here.</p>
                     </div>
                 )}
             </div>
@@ -632,54 +632,54 @@ export default function MarkovStateProcess() {
         <div className="animate-in markov-page" ref={pageRef}>
             <header className="markov-page-heading">
                 <div>
-                    <h1 className="page-title">Stato della gara</h1>
-                    <p className="page-subtitle">Dove si trova la gara, che cosa potrebbe succedere e quali sono i segnali alla base della previsione.</p>
+                    <h1 className="page-title">Tender state</h1>
+                    <p className="page-subtitle">Where the tender stands, what may happen next, and the signals behind the forecast.</p>
                 </div>
                 <div className="markov-page-actions">
                     <button className="btn btn-secondary" type="button" onClick={() => void handleRefresh()} disabled={isBusy}>
                         <RefreshCcw size={15} aria-hidden="true" className={isBusy ? 'markov-spin' : undefined} />
-                        Aggiorna dati
+                        Refresh data
                     </button>
                     <button className="btn btn-secondary" type="button" onClick={() => void handlePortfolioResync()} disabled={isBusy}>
                         <RefreshCcw size={15} aria-hidden="true" className={portfolio.isPortfolioResyncing ? 'markov-spin' : undefined} />
-                        {portfolio.isPortfolioResyncing ? 'Sincronizzazione…' : 'Sincronizza portfolio'}
+                        {portfolio.isPortfolioResyncing ? 'Synchronizing…' : 'Sync portfolio'}
                     </button>
                 </div>
             </header>
 
-            {portfolio.error && renderError('Il portfolio non è aggiornato', 'Problema di rete o risposta non valida. Riprova tra poco.', () => void portfolio.loadPortfolio(true))}
+            {portfolio.error && renderError('Portfolio not up to date', 'Network problem or invalid response. Please try again shortly.', () => void portfolio.loadPortfolio(true))}
             {portfolio.actionNotice && <div className="markov-action-notice" role="status"><Check size={16} aria-hidden="true" />{portfolioNoticeIt(portfolio.actionNotice)}</div>}
             <ErrorDisclosure errors={detail.errors} />
 
             <section className="markov-state-overview" aria-labelledby="markov-current-heading">
                 <div className="markov-current-main">
-                    <div className="markov-current-state-code" aria-label={currentState ? `Stato ${currentState}` : 'Stato non disponibile'}>
+                    <div className="markov-current-state-code" aria-label={currentState ? `State ${currentState}` : 'State unavailable'}>
                         {currentState || '—'}
                     </div>
                     <div className="markov-current-copy">
-                        <div className="markov-current-tender">{selectedTender?.title || 'Gara selezionata'}</div>
+                        <div className="markov-current-tender">{selectedTender?.title || 'Selected tender'}</div>
                         <div className="markov-current-subline">
-                            {selectedTender?.client || 'Cliente non specificato'}
-                            {selectedTender && <span> · Gara #{selectedTender.id}</span>}
+                            {selectedTender?.client || 'Client not specified'}
+                            {selectedTender && <span> · Tender #{selectedTender.id}</span>}
                         </div>
                         <h2 id="markov-current-heading">{phaseLabelIt(currentState)}</h2>
                         <p>{stateNarrativeIt(currentState)}</p>
                         <div className="markov-status-line">
                             {health && <span className={`markov-badge ${healthClass(health)}`}>{healthLabelIt(health)}</span>}
-                            {detail.snapshot?.status === 'not_ready' && <span className="markov-badge is-amber">Snapshot parziale</span>}
+                            {detail.snapshot?.status === 'not_ready' && <span className="markov-badge is-amber">Partial snapshot</span>}
                             {selectedTender && <span className="markov-badge is-neutral">{tenderStatusIt(selectedTender.status)}</span>}
-                            <span className="markov-muted">Ultimo aggiornamento: {formatDate(detail.snapshot?.generated_at || detail.forecast?.generated_at)}</span>
-                            {latestTransition && <span className="markov-muted">Ultimo passaggio: {eventLabelIt(latestTransition.source_event_type)} · {formatDate(latestTransition.occurred_at)}</span>}
+                            <span className="markov-muted">Last updated: {formatDate(detail.snapshot?.generated_at || detail.forecast?.generated_at)}</span>
+                            {latestTransition && <span className="markov-muted">Last transition: {eventLabelIt(latestTransition.source_event_type)} · {formatDate(latestTransition.occurred_at)}</span>}
                         </div>
                     </div>
                 </div>
                 <aside className="markov-next-decision">
-                    <h3>Che cosa serve adesso</h3>
-                    <strong>{actionCopyIt(primaryAction?.code, 'title', primaryAction?.title || 'Raccogliere altri dati di percorso')}</strong>
-                    <p>{actionCopyIt(primaryAction?.code, 'rationale', primaryAction?.rationale || 'Per questa fase non è disponibile un’azione raccomandata dal motore. Consulta le transizioni e i driver dei requisiti.')}</p>
-                    {primaryAction?.expected_impact && <small>Impatto atteso: {actionCopyIt(primaryAction.code, 'impact', primaryAction.expected_impact)}</small>}
+                    <h3>What is needed now</h3>
+                    <strong>{actionCopyIt(primaryAction?.code, 'title', primaryAction?.title || 'Collect more path data')}</strong>
+                    <p>{actionCopyIt(primaryAction?.code, 'rationale', primaryAction?.rationale || 'No engine-recommended action is available for this phase. Review the transitions and requirement drivers.')}</p>
+                    {primaryAction?.expected_impact && <small>Expected impact: {actionCopyIt(primaryAction.code, 'impact', primaryAction.expected_impact)}</small>}
                     <button className="markov-text-action" type="button" onClick={() => goToTab('path')}>
-                        Esamina percorso e requisiti <ArrowRight size={15} aria-hidden="true" />
+                        Review path and requirements <ArrowRight size={15} aria-hidden="true" />
                     </button>
                 </aside>
             </section>
@@ -692,11 +692,11 @@ export default function MarkovStateProcess() {
                     aria-controls="markov-tender-list"
                     onClick={() => setIsPortfolioOpen((open) => !open)}
                 >
-                    <span><strong>Portfolio gare</strong><small>{portfolio.tenders.length} gare disponibili · selezionata #{portfolio.selectedTenderId}</small></span>
+                    <span><strong>Tender portfolio</strong><small>{portfolio.tenders.length} tenders available · selected #{portfolio.selectedTenderId}</small></span>
                     <ChevronDown size={18} aria-hidden="true" />
                 </button>
                 {isPortfolioOpen && (
-                    <div className="markov-tender-list" id="markov-tender-list" role="listbox" aria-label="Seleziona una gara">
+                    <div className="markov-tender-list" id="markov-tender-list" role="listbox" aria-label="Select a tender">
                         {portfolioList.map((tender) => (
                             <button
                                 key={tender.id}
@@ -709,8 +709,8 @@ export default function MarkovStateProcess() {
                                     setIsPortfolioOpen(false);
                                 }}
                             >
-                                <span><strong>{tender.title}</strong><small>{tender.client || 'Cliente non specificato'} · {tenderStatusIt(tender.status)}</small></span>
-                                {tender.id === portfolio.selectedTenderId && <span className="markov-badge is-current">Selezionata</span>}
+                                <span><strong>{tender.title}</strong><small>{tender.client || 'Client not specified'} · {tenderStatusIt(tender.status)}</small></span>
+                                {tender.id === portfolio.selectedTenderId && <span className="markov-badge is-current">Selected</span>}
                                 <span className="markov-muted">#{tender.id}</span>
                             </button>
                         ))}
@@ -718,7 +718,7 @@ export default function MarkovStateProcess() {
                 )}
             </div>
 
-            <nav className="markov-tabs" role="tablist" aria-label="Dettagli della gara">
+            <nav className="markov-tabs" role="tablist" aria-label="Tender details">
                 {PAGE_TABS.map((tab, index) => (
                     <button
                         key={tab.id}
@@ -739,42 +739,42 @@ export default function MarkovStateProcess() {
 
             <section className="markov-panel" id="markov-panel-overview" role="tabpanel" aria-labelledby="markov-tab-overview" hidden={activeTab !== 'overview'}>
                 <div className="markov-section-heading">
-                    <div><h2>Che cosa potrebbe succedere</h2><p>Scenari sul prossimo esito, non una previsione della data di consegna.</p></div>
+                    <div><h2>What may happen</h2><p>Scenarios for the next outcome, not a delivery-date prediction.</p></div>
                     {forecast && (
                         <span className={`markov-badge ${metadata?.markov_model_active ? 'is-green' : 'is-amber'}`}>
-                            {metadata?.markov_model_active ? 'Modello Markov' : 'Previsione euristica'}
-                            {forecast.overall_confidence !== null && ` · confidenza ${confidencePercent(forecast.overall_confidence)}%`}
+                            {metadata?.markov_model_active ? 'Markov model' : 'Heuristic forecast'}
+                            {forecast.overall_confidence !== null && ` · confidence ${confidencePercent(forecast.overall_confidence)}%`}
                         </span>
                     )}
                 </div>
 
-                {detail.isLoading && !forecast && <div className="markov-skeleton" role="status">Caricamento degli scenari…</div>}
-                {detail.errors.forecast && !forecast && renderError('Previsione non disponibile', detail.errors.forecast, () => portfolio.selectedTenderId && void detail.load(portfolio.selectedTenderId))}
+                {detail.isLoading && !forecast && <div className="markov-skeleton" role="status">Loading scenarios…</div>}
+                {detail.errors.forecast && !forecast && renderError('Forecast unavailable', detail.errors.forecast, () => portfolio.selectedTenderId && void detail.load(portfolio.selectedTenderId))}
                 {forecast && (
                     <>
                         <p className="markov-forecast-summary">
                             {forecastSummaryIt(forecast)}
-                            {leadingScenario && <> La confidenza complessiva è {confidencePercent(forecast.overall_confidence) ?? 'n/d'}%; non è la probabilità dello scenario.</>}
+                            {leadingScenario && <> Overall confidence is {confidencePercent(forecast.overall_confidence) ?? 'n/d'}%; it is not the scenario probability.</>}
                         </p>
                         <div className="markov-forecast-layout">
                             <div className="markov-forecast-main">
                                 <ScenarioBars forecast={forecast} />
                                 <div className={`markov-model-caveat ${metadata?.markov_model_active ? 'is-positive' : 'is-caution'}`}>
-                                    <strong>{metadata?.markov_model_active ? 'Stima Markov disponibile.' : 'Da leggere con cautela.'}</strong>
+                                    <strong>{metadata?.markov_model_active ? 'Markov estimate available.' : 'Read with caution.'}</strong>
                                     <span>
                                         {metadata?.markov_model_active
-                                            ? `Supportata da ${metadata.markov_transition_samples ?? 0} transizioni storiche; ${metadata.markov_current_state_support ?? 0} dalla fase corrente.`
-                                            : `${fallbackLabelIt(metadata?.forecast_fallback_reason) || 'Il modello Markov non ha dati sufficienti'}. Il valore mostrato proviene dal motore ${metadata?.forecast_engine_active || 'di fallback'}, non da una matrice Markov calibrata.`}
+                                            ? `Supported by ${metadata.markov_transition_samples ?? 0} historical transitions; ${metadata.markov_current_state_support ?? 0} from the current phase.`
+                                            : `${fallbackLabelIt(metadata?.forecast_fallback_reason) || 'The Markov model lacks sufficient data'}. The shown value comes from the ${metadata?.forecast_engine_active || 'fallback'} engine, not from a calibrated Markov matrix.`}
                                     </span>
                                 </div>
                                 <details className="markov-inline-disclosure">
-                                    <summary>Perché il motore assegna queste probabilità</summary>
+                                    <summary>Why the engine assigns these probabilities</summary>
                                     <div className="markov-details-body">
                                         {forecast.scenarios.map((scenario) => (
                                             <div className="markov-driver-section" key={scenario.name}>
-                                                <h4>{scenarioLabelIt(scenario.name)} · {scenarioProbabilityPercent(scenario) === null ? 'n/d' : `${scenarioProbabilityPercent(scenario)?.toLocaleString('it-IT', { maximumFractionDigits: 1 })}%`}</h4>
+                                                <h4>{scenarioLabelIt(scenario.name)} · {scenarioProbabilityPercent(scenario) === null ? 'n/d' : `${scenarioProbabilityPercent(scenario)?.toLocaleString('en-GB', { maximumFractionDigits: 1 })}%`}</h4>
                                                 <p>{scenarioDescriptionIt(scenario.name, scenario.description)}</p>
-                                                <p><strong>Azione associata:</strong> {actionCopyIt(scenario.name, 'impact', scenario.recommended_action)}</p>
+                                                <p><strong>Associated action:</strong> {actionCopyIt(scenario.name, 'impact', scenario.recommended_action)}</p>
                                                 {scenario.drivers.length > 0 && <ul>{scenario.drivers.map((driver, index) => <li key={`${scenario.name}-${index}`}>{forecastDriverIt(driver)}</li>)}</ul>}
                                             </div>
                                         ))}
@@ -782,21 +782,21 @@ export default function MarkovStateProcess() {
                                 </details>
                             </div>
                             <aside className="markov-recommendation">
-                                <span className="markov-recommendation-priority">{primaryAction?.priority === 'now' ? 'Azione consigliata · adesso' : primaryAction?.priority === 'next' ? 'Azione consigliata · successiva' : 'Azione da monitorare'}</span>
-                                <h3>{actionCopyIt(primaryAction?.code, 'title', primaryAction?.title || 'Nessuna azione disponibile')}</h3>
-                                <p>{actionCopyIt(primaryAction?.code, 'rationale', primaryAction?.rationale || 'Il motore non ha restituito azioni consigliate per questo stato.')}</p>
-                                {primaryAction?.expected_impact && <small><strong>Impatto atteso:</strong> {actionCopyIt(primaryAction.code, 'impact', primaryAction.expected_impact)}</small>}
+                                <span className="markov-recommendation-priority">{primaryAction?.priority === 'now' ? 'Recommended action · now' : primaryAction?.priority === 'next' ? 'Recommended action · next' : 'Action to monitor'}</span>
+                                <h3>{actionCopyIt(primaryAction?.code, 'title', primaryAction?.title || 'No action available')}</h3>
+                                <p>{actionCopyIt(primaryAction?.code, 'rationale', primaryAction?.rationale || 'The engine returned no recommended actions for this state.')}</p>
+                                {primaryAction?.expected_impact && <small><strong>Expected impact:</strong> {actionCopyIt(primaryAction.code, 'impact', primaryAction.expected_impact)}</small>}
                                 {primaryAction?.drivers.length ? <ul>{primaryAction.drivers.map((driver, index) => <li key={`${primaryAction.code}-${index}`}>{forecastDriverIt(driver)}</li>)}</ul> : null}
-                                {primaryAction?.confidence !== null && primaryAction?.confidence !== undefined && <span className="markov-muted">Confidenza azione: {confidencePercent(primaryAction.confidence)}%</span>}
+                                {primaryAction?.confidence !== null && primaryAction?.confidence !== undefined && <span className="markov-muted">Action confidence: {confidencePercent(primaryAction.confidence)}%</span>}
                                 {forecast.next_best_actions.length > 1 && (
                                     <details className="markov-inline-disclosure">
-                                        <summary>Altre {forecast.next_best_actions.length - 1} azioni raccomandate</summary>
+                                        <summary>{forecast.next_best_actions.length - 1} more recommended actions</summary>
                                         <div className="markov-details-body">
                                             {forecast.next_best_actions.slice(1).map((action) => (
                                                 <div className="markov-driver-section" key={action.code}>
-                                                    <h4>{action.priority === 'now' ? 'Adesso' : action.priority === 'next' ? 'Successivamente' : 'Da monitorare'} · {actionCopyIt(action.code, 'title', action.title)}</h4>
+                                                    <h4>{action.priority === 'now' ? 'Now' : action.priority === 'next' ? 'Next' : 'Monitor'} · {actionCopyIt(action.code, 'title', action.title)}</h4>
                                                     <p>{actionCopyIt(action.code, 'rationale', action.rationale)}</p>
-                                                    {action.expected_impact && <p><strong>Impatto:</strong> {actionCopyIt(action.code, 'impact', action.expected_impact)}</p>}
+                                                    {action.expected_impact && <p><strong>Impact:</strong> {actionCopyIt(action.code, 'impact', action.expected_impact)}</p>}
                                                     {action.drivers.length > 0 && <ul>{action.drivers.map((driver, index) => <li key={`${action.code}-${index}`}>{forecastDriverIt(driver)}</li>)}</ul>}
                                                 </div>
                                             ))}
@@ -808,46 +808,46 @@ export default function MarkovStateProcess() {
                     </>
                 )}
 
-                <div className="markov-signal-strip" aria-label="Segnali principali">
-                    <div><span>Requisiti nel mirror</span><strong>{metadata?.requirements_tracked ?? detail.transitions?.requirement_items.length ?? '—'}</strong><small>{detail.transitions?.requirement_items.filter((item) => item.mapped_section_id).length ?? '—'} associati a una sezione</small></div>
-                    <div><span>Sezioni dell’offerta</span><strong>{metadata?.sections_tracked ?? '—'}</strong><small>tracciate dal motore KPI</small></div>
-                    <div><span>Transizioni della gara</span><strong>{detail.transitions?.items.length ?? '—'}</strong><small>{metadata?.event_count ?? '—'} eventi nel motore</small></div>
-                    <div><span>Salute dello snapshot</span><strong className={healthClass(health)}>{healthLabelIt(health)}</strong><small>{overviewKpis.filter((item) => item.severity === 'critical').length} indicatori critici</small></div>
+                <div className="markov-signal-strip" aria-label="Key signals">
+                    <div><span>Requirements in mirror</span><strong>{metadata?.requirements_tracked ?? detail.transitions?.requirement_items.length ?? '—'}</strong><small>{detail.transitions?.requirement_items.filter((item) => item.mapped_section_id).length ?? '—'} linked to a section</small></div>
+                    <div><span>Proposal sections</span><strong>{metadata?.sections_tracked ?? '—'}</strong><small>tracked by the KPI engine</small></div>
+                    <div><span>Tender transitions</span><strong>{detail.transitions?.items.length ?? '—'}</strong><small>{metadata?.event_count ?? '—'} events in the engine</small></div>
+                    <div><span>Snapshot health</span><strong className={healthClass(health)}>{healthLabelIt(health)}</strong><small>{overviewKpis.filter((item) => item.severity === 'critical').length} critical indicators</small></div>
                 </div>
 
                 <section className="markov-kpi-section" aria-labelledby="markov-kpi-title">
                     <div className="markov-section-heading compact">
-                        <div><h3 id="markov-kpi-title">Indicatori che guidano la lettura</h3><p>Valori sulla scala restituita dal motore; quelli non calcolati restano disponibili nel dettaglio.</p></div>
+                        <div><h3 id="markov-kpi-title">Indicators guiding the read</h3><p>Values on the engine-provided scale; uncomputed ones remain available in the detail.</p></div>
                     </div>
                     <div className="markov-kpi-row">
                         {overviewKpis.map((kpi) => (
                             <details className={`markov-kpi ${healthClass(kpi.health)}`} key={kpi.kpi_code}>
-                                <summary><strong>{kpi.kpi_code}</strong><span>{kpiLabelIt(kpi.kpi_code, kpi.label)}</span><b>{kpi.score === null ? 'n/d' : kpi.score.toLocaleString('it-IT', { maximumFractionDigits: 1 })}</b></summary>
+                                <summary><strong>{kpi.kpi_code}</strong><span>{kpiLabelIt(kpi.kpi_code, kpi.label)}</span><b>{kpi.score === null ? 'n/d' : kpi.score.toLocaleString('en-GB', { maximumFractionDigits: 1 })}</b></summary>
                                 <div className="markov-details-body">
-                                    <p>{kpiRecommendationIt(kpi.recommendation || kpi.semantic?.recommendations?.[0]) || 'Nessuna raccomandazione registrata.'}</p>
+                                    <p>{kpiRecommendationIt(kpi.recommendation || kpi.semantic?.recommendations?.[0]) || 'No recommendation recorded.'}</p>
                                     <dl className="markov-fact-grid">
-                                        <div><dt>Salute</dt><dd>{healthLabelIt(kpi.health)}</dd></div>
-                                        <div><dt>Gravità</dt><dd>{severityLabelIt(kpi.severity)}</dd></div>
-                                        <div><dt>Origine</dt><dd>{sourceLabelIt(kpi.source_type)}</dd></div>
-                                        <div><dt>Confidenza</dt><dd>{formatPercent(kpi.confidence)}</dd></div>
-                                        <div><dt>Formula</dt><dd>{kpi.formula_version || 'Non specificata'}</dd></div>
-                                        <div><dt>Modello</dt><dd>{kpi.model_version || 'Non specificato'}</dd></div>
+                                        <div><dt>Health</dt><dd>{healthLabelIt(kpi.health)}</dd></div>
+                                        <div><dt>Severity</dt><dd>{severityLabelIt(kpi.severity)}</dd></div>
+                                        <div><dt>Source</dt><dd>{sourceLabelIt(kpi.source_type)}</dd></div>
+                                        <div><dt>Confidence</dt><dd>{formatPercent(kpi.confidence)}</dd></div>
+                                        <div><dt>Formula</dt><dd>{kpi.formula_version || 'Not specified'}</dd></div>
+                                        <div><dt>Model</dt><dd>{kpi.model_version || 'Not specified'}</dd></div>
                                     </dl>
                                     {kpi.evidences.length > 0 && <ul>{kpi.evidences.map((evidence, index) => <li key={`${kpi.kpi_code}-evidence-${index}`}>{diagnosticTextIt(evidence)}</li>)}</ul>}
-                                    {kpi.criticalities.length > 0 && <p><strong>Criticità:</strong> {kpi.criticalities.map((item) => diagnosticTextIt(item)).join(' · ')}</p>}
-                                    {kpi.recommendations.length > 0 && <p><strong>Raccomandazioni:</strong> {kpi.recommendations.map((item) => kpiRecommendationIt(item)).join(' · ')}</p>}
-                                    {kpi.semantic && <details><summary>Dettagli semantic</summary><pre>{JSON.stringify(kpi.semantic, null, 2)}</pre></details>}
-                                    {kpi.shadow && <details><summary>Dettagli shadow</summary><pre>{JSON.stringify(kpi.shadow, null, 2)}</pre></details>}
+                                    {kpi.criticalities.length > 0 && <p><strong>Criticalities:</strong> {kpi.criticalities.map((item) => diagnosticTextIt(item)).join(' · ')}</p>}
+                                    {kpi.recommendations.length > 0 && <p><strong>Recommendations:</strong> {kpi.recommendations.map((item) => kpiRecommendationIt(item)).join(' · ')}</p>}
+                                    {kpi.semantic && <details><summary>Semantic details</summary><pre>{JSON.stringify(kpi.semantic, null, 2)}</pre></details>}
+                                    {kpi.shadow && <details><summary>Shadow details</summary><pre>{JSON.stringify(kpi.shadow, null, 2)}</pre></details>}
                                 </div>
                             </details>
                         ))}
                     </div>
                     <details className="markov-inline-disclosure">
-                        <summary>Altri KPI e dettagli completi degli indicatori</summary>
+                        <summary>Other KPIs and full indicator details</summary>
                         <div className="markov-details-body markov-kpi-full-list">
                             {healthKpis.map((kpi) => (
                                 <details key={`full-${kpi.kpi_code}`}>
-                                    <summary>{kpi.kpi_code} · {kpiLabelIt(kpi.kpi_code, kpi.label)} · {kpi.score === null ? 'non calcolato' : kpi.score.toLocaleString('it-IT')}</summary>
+                                    <summary>{kpi.kpi_code} · {kpiLabelIt(kpi.kpi_code, kpi.label)} · {kpi.score === null ? 'not computed' : kpi.score.toLocaleString('en-GB')}</summary>
                                     <pre>{JSON.stringify(kpi, null, 2)}</pre>
                                 </details>
                             ))}
@@ -856,17 +856,17 @@ export default function MarkovStateProcess() {
                 </section>
 
                 <section className="markov-diagnosis" aria-labelledby="markov-diagnosis-title">
-                    <h3 id="markov-diagnosis-title">Perché questo stato richiede attenzione</h3>
+                    <h3 id="markov-diagnosis-title">Why this state needs attention</h3>
                     <p>{diagnosis}</p>
                     {detail.snapshot?.notes.length ? (
                         <details className="markov-inline-disclosure">
-                            <summary>Note complete dello snapshot ({detail.snapshot.notes.length})</summary>
+                            <summary>Full snapshot notes ({detail.snapshot.notes.length})</summary>
                             <div className="markov-details-body"><ul>{detail.snapshot.notes.map((note, index) => <li key={`snapshot-note-${index}`}>{diagnosticTextIt(note)}</li>)}</ul></div>
                         </details>
                     ) : null}
                     {detail.diagnostics?.findings.length ? (
                         <details className="markov-inline-disclosure">
-                            <summary>Diagnostica completa ({detail.diagnostics.findings.length} elementi)</summary>
+                            <summary>Full diagnostics ({detail.diagnostics.findings.length} items)</summary>
                             <div className="markov-details-body">
                                 <p>{diagnosisHeadline(detail.diagnostics)}</p>
                                 <ul>{detail.diagnostics.findings.map((finding, index) => <li key={`diagnostic-${index}`}>{diagnosticTextIt(finding)}</li>)}</ul>
@@ -878,33 +878,33 @@ export default function MarkovStateProcess() {
 
             <section className="markov-panel" id="markov-panel-path" role="tabpanel" aria-labelledby="markov-tab-path" hidden={activeTab !== 'path'}>
                 <div className="markov-section-heading">
-                    <div><h2>La storia registrata</h2><p>Gli snapshot ripetuti sono conservati: un aggiornamento dello stesso stato non equivale a una nuova transizione.</p></div>
-                    <span className="markov-badge is-neutral">{detail.transitions?.history_items.length || 0} snapshot · {detail.transitions?.items.length || 0} transizioni</span>
+                    <div><h2>Recorded history</h2><p>Repeated snapshots are retained: an update of the same state is not a new transition.</p></div>
+                    <span className="markov-badge is-neutral">{detail.transitions?.history_items.length || 0} snapshot · {detail.transitions?.items.length || 0} transitions</span>
                 </div>
-                {detail.errors.transitions && renderError('Percorso e requisiti non disponibili', detail.errors.transitions, () => portfolio.selectedTenderId && void detail.load(portfolio.selectedTenderId))}
+                {detail.errors.transitions && renderError('Path and requirements unavailable', detail.errors.transitions, () => portfolio.selectedTenderId && void detail.load(portfolio.selectedTenderId))}
                 <div className="markov-path-grid">
                     <section>
-                        <h3>Cronologia degli snapshot</h3>
-                        {detail.isLoading && !detail.transitions ? <div className="markov-skeleton">Caricamento della cronologia…</div> : <SnapshotTimeline history={detail.transitions?.history_items || []} />}
+                        <h3>Snapshot history</h3>
+                        {detail.isLoading && !detail.transitions ? <div className="markov-skeleton">Loading history…</div> : <SnapshotTimeline history={detail.transitions?.history_items || []} />}
                     </section>
                     <section>
-                        <h3>Transizioni esplicite</h3>
+                        <h3>Explicit transitions</h3>
                         <TransitionList transitions={detail.transitions?.items || []} />
                     </section>
                 </div>
                 {detail.transitions && (
                     <details className="markov-inline-disclosure">
-                        <summary>Riepilogo completo delle transizioni</summary>
+                        <summary>Full transitions summary</summary>
                         <div className="markov-details-body">
                             <p>{transitionSummaryIt(detail.transitions)}</p>
-                            <p><strong>Riepilogo originale del servizio:</strong> {detail.transitions.summary}</p>
+                            <p><strong>Original service summary:</strong> {detail.transitions.summary}</p>
                         </div>
                     </details>
                 )}
                 <section className="markov-requirement-section">
                     <div className="markov-section-heading compact">
-                        <div><h2>Segnali dai requisiti</h2><p>I driver sono ordinati dal servizio per pressione sul percorso e priorità.</p></div>
-                        <span className="markov-badge is-neutral">{detail.transitions?.requirement_items.length || 0} requisiti</span>
+                        <div><h2>Signals from requirements</h2><p>Drivers are ordered by the service by path pressure and priority.</p></div>
+                        <span className="markov-badge is-neutral">{detail.transitions?.requirement_items.length || 0} requirements</span>
                     </div>
                     <RequirementsList transitions={detail.transitions} />
                 </section>
@@ -912,31 +912,31 @@ export default function MarkovStateProcess() {
 
             <section className="markov-panel" id="markov-panel-model" role="tabpanel" aria-labelledby="markov-tab-model" hidden={activeTab !== 'model'}>
                 <div className="markov-section-heading">
-                    <div><h2>Come viene stimato il percorso</h2><p>La previsione dipende dalla copertura dei dati: quando il campione non basta, il servizio usa un motore di fallback e lo dichiara.</p></div>
-                    <span className={`markov-badge ${markovActive ? 'is-green' : 'is-amber'}`}>{markovActive ? 'Markov attivo' : 'Markov non attivo per questa gara'}</span>
+                    <div><h2>How the path is estimated</h2><p>The forecast depends on data coverage: when the sample is insufficient, the service uses a fallback engine and declares it.</p></div>
+                    <span className={`markov-badge ${markovActive ? 'is-green' : 'is-amber'}`}>{markovActive ? 'Markov active' : 'Markov not active for this tender'}</span>
                 </div>
                 <div className="markov-model-stats">
-                    <div><span>Transizioni nel campione</span><strong>{metadata?.markov_transition_samples ?? 'n/d'}</strong><small>minimo richiesto: 6</small></div>
-                    <div><span>Uscite dalla fase attuale</span><strong>{currentSupport ?? 'n/d'}</strong><small>minimo richiesto: 2</small></div>
-                    <div><span>Copertura degli stati</span><strong>{metadata?.markov_coverage_ratio === null || metadata?.markov_coverage_ratio === undefined ? 'n/d' : `${Math.round(metadata.markov_coverage_ratio * 100)}%`}</strong><small>quota degli stati con transizioni</small></div>
-                    <div><span>Campioni di backtest</span><strong>{metadata?.markov_backtest_sample_count ?? 'n/d'}</strong><small>accuratezza: {formatPercent(metadata?.markov_backtest_submission_accuracy)}</small></div>
+                    <div><span>Transitions in sample</span><strong>{metadata?.markov_transition_samples ?? 'n/d'}</strong><small>minimum required: 6</small></div>
+                    <div><span>Exits from current phase</span><strong>{currentSupport ?? 'n/d'}</strong><small>minimum required: 2</small></div>
+                    <div><span>State coverage</span><strong>{metadata?.markov_coverage_ratio === null || metadata?.markov_coverage_ratio === undefined ? 'n/d' : `${Math.round(metadata.markov_coverage_ratio * 100)}%`}</strong><small>share of states with transitions</small></div>
+                    <div><span>Backtest samples</span><strong>{metadata?.markov_backtest_sample_count ?? 'n/d'}</strong><small>accuracy: {formatPercent(metadata?.markov_backtest_submission_accuracy)}</small></div>
                 </div>
-                <p className="markov-theory-copy"><strong>In parole semplici.</strong> Il sistema raccoglie sequenze di fasi osservate in più gare. Per ogni fase confronta dove sono andate le gare simili; da queste frequenze costruisce una riga di probabilità. Le righe collegate stimano quanto spesso si raggiungono gli esiti, mentre gli indicatori KPI e la scadenza possono correggere il forecast.</p>
-                <pre className="markov-formula">P(i → j) = peso delle transizioni i → j ÷ peso di tutte le uscite da i</pre>
-                <p className="markov-theory-copy">Una transizione osservata pesa 1; una inferita 0,75; una ricostruita 0,55. La riga è normalizzata a 100%. Stati terminali: S11 (aggiudicata), S12 (persa), S13 (esclusa/ritirata/interrotta). La probabilità Markov si risolve iterativamente sulla matrice; la confidenza dipende anche da supporto, copertura, backtest, cronologia e quota di dati ricostruiti.</p>
+                <p className="markov-theory-copy"><strong>In simple terms.</strong> The system collects sequences of observed phases across multiple tenders. For each phase it compares where similar tenders went; from these frequencies it builds a probability row. Linked rows estimate how often outcomes are reached, while KPI indicators and the deadline can adjust the forecast.</p>
+                <pre className="markov-formula">P(i → j) = weight of transitions i → j ÷ weight of all exits from i</pre>
+                <p className="markov-theory-copy">An observed transition weighs 1; an inferred one 0.75; a reconstructed one 0.55. The row is normalized to 100%. Terminal states: S11 (awarded), S12 (lost), S13 (excluded/withdrawn/stopped). The Markov probability is solved iteratively on the matrix; confidence also depends on support, coverage, backtest, history and the share of reconstructed data.</p>
                 {metadata?.forecast_fallback_reason && (
                     <div className="markov-model-caveat is-caution">
-                        <strong>Per questa gara il motore è {metadata.forecast_engine_active || 'di fallback'}.</strong>
-                        <span> Motivo: {fallbackLabelIt(metadata.forecast_fallback_reason)}. Il servizio non ha fornito una matrice empirica per la fase corrente; gli archi mostrati qui sono quelli canonici, non probabilità osservate.</span>
+                        <strong>For this tender the engine is {metadata.forecast_engine_active || 'fallback'}.</strong>
+                        <span> Reason: {fallbackLabelIt(metadata.forecast_fallback_reason)}. The service did not provide an empirical matrix for the current phase; the edges shown here are the canonical ones, not observed probabilities.</span>
                     </div>
                 )}
-                <div className="markov-process-ribbon" aria-label="Gruppi di fasi">
+                <div className="markov-process-ribbon" aria-label="Phase groups">
                     {[
-                        { ids: 'S0–S1', title: 'Ingresso e decisione', description: 'documento · Go/No-Go', phase: ['S0', 'S1'] },
-                        { ids: 'S2–S4', title: 'Pianificazione', description: 'piano · contributi · coordinamento', phase: ['S2', 'S3', 'S4'] },
-                        { ids: 'S5–S7', title: 'Stesura e revisione', description: 'controllo · rilavorazione · bozza', phase: ['S5', 'S6', 'S7'] },
-                        { ids: 'S8–S10', title: 'Conformità e invio', description: 'gate · invio · chiarimenti', phase: ['S8', 'S9', 'S10'] },
-                        { ids: 'S11–S13', title: 'Esito', description: 'aggiudicata · persa · fermata', phase: ['S11', 'S12', 'S13'] },
+                        { ids: 'S0–S1', title: 'Entry and decision', description: 'document · Go/No-Go', phase: ['S0', 'S1'] },
+                        { ids: 'S2–S4', title: 'Planning', description: 'plan · contributions · coordination', phase: ['S2', 'S3', 'S4'] },
+                        { ids: 'S5–S7', title: 'Drafting and review', description: 'review · rework · draft', phase: ['S5', 'S6', 'S7'] },
+                        { ids: 'S8–S10', title: 'Compliance and submission', description: 'gate · submission · clarifications', phase: ['S8', 'S9', 'S10'] },
+                        { ids: 'S11–S13', title: 'Outcome', description: 'awarded · lost · stopped', phase: ['S11', 'S12', 'S13'] },
                     ].map((group) => (
                         <div className={`markov-process-step ${currentState && group.phase.includes(currentState) ? 'is-current' : ''}`} key={group.ids}>
                             <span>{group.ids}</span><strong>{group.title}</strong><small>{group.description}</small>
@@ -945,85 +945,85 @@ export default function MarkovStateProcess() {
                 </div>
 
                 <details className="markov-model-disclosure">
-                    <summary>Mostra le definizioni di tutti i 14 stati</summary>
+                    <summary>Show definitions of all 14 states</summary>
                     <div className="markov-details-body"><StateDefinitions /></div>
                 </details>
                 <details className="markov-model-disclosure">
-                    <summary>Apri la matrice canonica: tutti gli archi e gli eventi</summary>
+                    <summary>Open the canonical matrix: all edges and events</summary>
                     <div className="markov-details-body">
-                        <p>Questa tabella descrive le transizioni ammesse dal grafo canonico. Le probabilità empiriche non sono esposte dall’API corrente, quindi non vengono dedotte dagli archi.</p>
+                        <p>This table describes the transitions allowed by the canonical graph. Empirical probabilities are not exposed by the current API, so they are not inferred from the edges.</p>
                         <MarkovMatrix />
                     </div>
                 </details>
                 <details className="markov-model-disclosure" onToggle={(event) => setIsGraphExpanded(event.currentTarget.open)}>
-                    <summary>Visualizza il grafo completo della macchina a stati</summary>
+                    <summary>View the full state-machine graph</summary>
                     <div className="markov-details-body">
                         <div className="markov-graph-tools">
-                            <p>Modalità analitica mostra l’intera macchina; modalità percorso mette in evidenza gli stati e i passaggi osservati per questa gara.</p>
-                            <div className="markov-mode-switch" role="group" aria-label="Modalità del grafo">
-                                <button type="button" aria-pressed={graphVisualMode === 'presentation'} onClick={() => setGraphVisualMode('presentation')}>Percorso della gara</button>
-                                <button type="button" aria-pressed={graphVisualMode === 'analytical'} onClick={() => setGraphVisualMode('analytical')}>Grafo analitico</button>
+                            <p>analytical mode shows the entire machine; path mode highlights the states and transitions observed for this tender.</p>
+                            <div className="markov-mode-switch" role="group" aria-label="Graph mode">
+                                <button type="button" aria-pressed={graphVisualMode === 'presentation'} onClick={() => setGraphVisualMode('presentation')}>Tender path</button>
+                                <button type="button" aria-pressed={graphVisualMode === 'analytical'} onClick={() => setGraphVisualMode('analytical')}>Analytical graph</button>
                             </div>
                         </div>
-                        <div className="markov-graph-legend" aria-label="Legenda del grafo">
-                            <span><i className="legend-dot current" />Fase attuale</span>
-                            <span><i className="legend-dot visited" />Fasi attraversate</span>
-                            <span><i className="legend-dot latest" />Ultimo passaggio</span>
-                            <span><i className="legend-dot won" />Aggiudicata</span>
-                            <span><i className="legend-dot lost" />Persa</span>
-                            <span><i className="legend-dot stopped" />Esclusa o interrotta</span>
+                        <div className="markov-graph-legend" aria-label="Graph legend">
+                            <span><i className="legend-dot current" />Current phase</span>
+                            <span><i className="legend-dot visited" />Phases traversed</span>
+                            <span><i className="legend-dot latest" />Last transition</span>
+                            <span><i className="legend-dot won" />Awarded</span>
+                            <span><i className="legend-dot lost" />Lost</span>
+                            <span><i className="legend-dot stopped" />Excluded or stopped</span>
                         </div>
-                        <p className="markov-muted">Ogni collegamento rappresenta una coppia di stati distinta; gli eventi alternativi sullo stesso passaggio sono raggruppati. Tutti i codici sono disponibili nella matrice canonica.</p>
+                        <p className="markov-muted">Each link represents a distinct state pair; alternative events on the same transition are grouped. All codes are available in the canonical matrix.</p>
                         <div className="markov-graph-canvas">
                             {isGraphExpanded && activeTab === 'model'
                                 ? <MarkovStateGraph currentState={currentState} transitions={detail.transitions} visualMode={graphVisualMode} />
-                                : <p className="markov-muted">Apri questa sezione per caricare il grafo completo.</p>}
+                                : <p className="markov-muted">Open this section to load the full graph.</p>}
                         </div>
                     </div>
                 </details>
                 <details className="markov-model-disclosure">
-                    <summary>Che cosa significa Markov e come vengono gestite le incertezze</summary>
+                    <summary>What Markov means and how uncertainty is handled</summary>
                     <div className="markov-details-body">
-                        <p>Il modello usa la fase corrente e le transizioni storiche; snapshot ripetuti nella stessa fase vengono compressi. S11, S12 e S13 sono stati assorbenti. La probabilità di raggiungere uno stato obiettivo si stima iterativamente sulla matrice, fino alla convergenza o al limite interno del motore.</p>
-                        <p>La previsione Markov richiede almeno 6 transizioni complessive e almeno 2 uscite dalla fase corrente. In caso contrario, se la riga manca o il rollout non è attivo, il motore passa alle regole euristiche. La confidenza non è la probabilità di uno scenario: combina volume e supporto dei dati, copertura, backtest, KPI disponibili, cronologia e quota ricostruita.</p>
+                        <p>The model uses the current phase and historical transitions; repeated snapshots in the same phase are compressed. S11, S12 and S13 are absorbing states. The probability of reaching a target state is estimated iteratively on the matrix, until convergence or the engine internal limit.</p>
+                        <p>The Markov forecast requires at least 6 overall transitions and at least 2 exits from the current phase. Otherwise, if the row is missing or the rollout is not active, the engine falls back to heuristic rules. Confidence is not the probability of a scenario: it combines data volume and support, coverage, backtest, available KPIs, history and the share of reconstructed data.</p>
                         <div className="markov-model-caveat is-caution">
-                            <strong>Nota di metodo da verificare.</strong>
-                            <span> Nel motore attuale S12 (“persa”) è incluso tra gli stati obiettivo usati per calcolare “invio nei tempi”. Una gara persa non equivale necessariamente a una gara inviata nei tempi: il significato statistico va validato con il proprietario del modello.</span>
+                            <strong>Method note to verify.</strong>
+                            <span> In the current engine S12 ("lost") is included among the target states used to compute "on-time submission". A lost tender is not necessarily the same as an on-time submitted one: the statistical meaning should be validated with the model owner.</span>
                         </div>
                     </div>
                 </details>
                 <details className="markov-model-disclosure">
-                    <summary>Metadati completi di modello, forecast e snapshot</summary>
+                    <summary>Full model, forecast and snapshot metadata</summary>
                     <div className="markov-details-body">
-                        <h3>Metadati del motore</h3>
+                        <h3>Engine metadata</h3>
                         <TechnicalMetadata forecast={detail.forecast} snapshot={detail.snapshot} />
                         {detail.diagnostics && (
                             <>
-                                <h3>Diagnostica KPI completa</h3>
+                                <h3>Full KPI diagnostics</h3>
                                 <p>{diagnosisHeadline(detail.diagnostics)}</p>
                                 <ul>{detail.diagnostics.findings.map((finding, index) => <li key={`model-finding-${index}`}>{diagnosticTextIt(finding)}</li>)}</ul>
                                 <dl className="markov-fact-grid">
-                                    <div><dt>Stato diagnostica</dt><dd>{detail.diagnostics.status}</dd></div>
-                                    <div><dt>ID gara esterno</dt><dd>{detail.diagnostics.external_tender_id}</dd></div>
-                                    <div><dt>Generata il</dt><dd>{formatDate(detail.diagnostics.generated_at)}</dd></div>
+                                    <div><dt>Diagnostics status</dt><dd>{detail.diagnostics.status}</dd></div>
+                                    <div><dt>External tender ID</dt><dd>{detail.diagnostics.external_tender_id}</dd></div>
+                                    <div><dt>Generated at</dt><dd>{formatDate(detail.diagnostics.generated_at)}</dd></div>
                                 </dl>
                             </>
                         )}
                         {detail.forecast && (
                             <>
-                                <h3>Riepilogo e confidenza forecast</h3>
-                                <p>{forecastSummaryIt(detail.forecast)} · confidenza complessiva: {formatPercent(detail.forecast.overall_confidence)}</p>
+                                <h3>Forecast summary and confidence</h3>
+                                <p>{forecastSummaryIt(detail.forecast)} · overall confidence: {formatPercent(detail.forecast.overall_confidence)}</p>
                                 {detail.forecast.rehearsal_summary && <pre>{JSON.stringify(detail.forecast.rehearsal_summary, null, 2)}</pre>}
                             </>
                         )}
                         <details className="markov-inline-disclosure">
-                            <summary>Payload originali completi delle API (per audit)</summary>
+                            <summary>Full original API payloads (for audit)</summary>
                             <div className="markov-details-body">
-                                <p>I payload originali conservano tutti i campi del servizio, inclusi codici e testi tecnici non tradotti nella sintesi.</p>
-                                {detail.snapshot && <details><summary>Snapshot completo</summary><pre>{JSON.stringify(detail.snapshot, null, 2)}</pre></details>}
-                                {detail.diagnostics && <details><summary>Diagnostica completa</summary><pre>{JSON.stringify(detail.diagnostics, null, 2)}</pre></details>}
-                                {detail.transitions && <details><summary>Transizioni e requisiti completi</summary><pre>{JSON.stringify(detail.transitions, null, 2)}</pre></details>}
-                                {detail.forecast && <details><summary>Previsione completa</summary><pre>{JSON.stringify(detail.forecast, null, 2)}</pre></details>}
+                                <p>The original payloads keep all service fields, including codes and technical texts not translated in the summary.</p>
+                                {detail.snapshot && <details><summary>Full snapshot</summary><pre>{JSON.stringify(detail.snapshot, null, 2)}</pre></details>}
+                                {detail.diagnostics && <details><summary>Full diagnostics</summary><pre>{JSON.stringify(detail.diagnostics, null, 2)}</pre></details>}
+                                {detail.transitions && <details><summary>Full transitions and requirements</summary><pre>{JSON.stringify(detail.transitions, null, 2)}</pre></details>}
+                                {detail.forecast && <details><summary>Full forecast</summary><pre>{JSON.stringify(detail.forecast, null, 2)}</pre></details>}
                             </div>
                         </details>
                     </div>
@@ -1031,7 +1031,7 @@ export default function MarkovStateProcess() {
             </section>
 
             <footer className="markov-page-footer">
-                Dati della gara selezionata provenienti dalle API KPI. Le probabilità sono del motore indicato; gli archi canonici non implicano frequenze osservate.
+                Data for the selected tender comes from the KPI APIs. Probabilities belong to the indicated engine; canonical edges do not imply observed frequencies.
             </footer>
         </div>
     );

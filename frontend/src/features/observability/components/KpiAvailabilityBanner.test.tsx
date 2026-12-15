@@ -16,10 +16,10 @@ describe('KpiAvailabilityBanner', () => {
             />,
         );
 
-        expect(html).toContain('Servizio KPI degradato');
-        expect(html).toContain('Mostro l’ultimo snapshot noto');
+        expect(html).toContain('Degraded KPI service');
+        expect(html).toContain('Showing the last known snapshot');
         expect(html).toContain('All connection attempts failed');
-        expect(html).toContain('Riprova');
+        expect(html).toContain('Retry');
     });
 
     it('distinguishes unavailable data from an actual zero', () => {
@@ -34,8 +34,8 @@ describe('KpiAvailabilityBanner', () => {
             />,
         );
 
-        expect(html).toContain('Dato non disponibile');
-        expect(html).toContain('non equivale a zero');
-        expect(html).toContain('Riprova');
+        expect(html).toContain('Data unavailable');
+        expect(html).toContain('does not mean zero');
+        expect(html).toContain('Retry');
     });
 });

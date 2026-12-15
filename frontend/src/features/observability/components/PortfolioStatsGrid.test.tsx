@@ -39,7 +39,7 @@ describe('PortfolioStatsGrid availability', () => {
 
         expect(html).toContain('data-testid="tracked-tenders-value"');
         expect(html).toContain('>0</dd>');
-        expect(html).toContain('0 rossi · 0 ambra');
+        expect(html).toContain('0 red · 0 amber');
         expect(html).not.toContain('>—</dd>');
     });
 

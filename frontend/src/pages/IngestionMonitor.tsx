@@ -138,13 +138,13 @@ export default function IngestionMonitor() {
             setRetryFeedback({
                 type: 'success',
                 message: refreshed
-                    ? 'Nuovo tentativo accodato.'
-                    : 'Nuovo tentativo accodato; aggiornamento dello stato non riuscito.',
+                    ? 'New retry queued.'
+                    : 'New retry queued; status update failed.',
             });
         } catch {
             setRetryFeedback({
                 type: 'error',
-                message: 'Impossibile accodare il nuovo tentativo. Aggiorna la pagina e riprova.',
+                message: 'Unable to queue the retry. Refresh the page and try again.',
             });
         } finally {
             retryingDocuments.current.delete(documentId);
@@ -354,8 +354,8 @@ export default function IngestionMonitor() {
                                                     <button
                                                         className="btn btn-ghost btn-sm"
                                                         type="button"
-                                                        aria-label={`Riprova ingestion per ${ing.filename}`}
-                                                        title="Riprova ingestion"
+                                                        aria-label={`Retry ingestion for ${ing.filename}`}
+                                                        title="Retry ingestion"
                                                         disabled={retryingDocuments.current.size > 0}
                                                         onClick={(event) => {
                                                             event.stopPropagation();
@@ -365,13 +365,13 @@ export default function IngestionMonitor() {
                                                         {retryingId === ing.id
                                                             ? <Loader2 size={16} className="spin" />
                                                             : <RotateCcw size={16} />}
-                                                        <span>Riprova</span>
+                                                        <span>Retry</span>
                                                     </button>
                                                 )}
                                                 <button
                                                     className="btn btn-ghost btn-sm"
                                                     type="button"
-                                                    aria-label={selectedIngestion?.id === ing.id ? 'Nascondi dettagli' : 'Mostra dettagli'}
+                                                    aria-label={selectedIngestion?.id === ing.id ? 'Hide details' : 'Show details'}
                                                     onClick={(event) => {
                                                         event.stopPropagation();
                                                         setSelectedIngestion(selectedIngestion?.id === ing.id ? null : ing);

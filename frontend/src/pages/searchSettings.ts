@@ -213,7 +213,7 @@ export function getSearchSettingsSummary(settings: SearchSettingsState): string[
         normalized.streamingEnabled ? 'Streaming on' : 'Streaming off',
         normalized.saveHistory ? 'History on' : 'History off',
         ...(normalized.contextMode === 'full_document' && normalized.documentId != null
-            ? [`Documento #${normalized.documentId} intero`]
+            ? [`Full document #${normalized.documentId}`]
             : []),
     ];
 }

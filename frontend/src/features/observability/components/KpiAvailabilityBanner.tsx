@@ -43,16 +43,16 @@ export default function KpiAvailabilityBanner({
                 <AlertTriangle size={18} color="#fbbf24" aria-hidden="true" />
                 <div>
                     <strong style={{ color: '#fde68a' }}>
-                        {degraded ? 'Servizio KPI degradato' : 'Snapshot KPI non disponibile'}
+                        {degraded ? 'Degraded KPI service' : 'KPI snapshot unavailable'}
                     </strong>
                     <p style={{ margin: '0.3rem 0 0', color: 'var(--text-secondary)' }}>
                         {lastSnapshotAt
-                            ? `Mostro l’ultimo snapshot noto del ${formatDateTime(lastSnapshotAt)}.`
-                            : 'Dato non disponibile: non equivale a zero e non è presente uno snapshot precedente.'}
+                            ? `Showing the last known snapshot from ${formatDateTime(lastSnapshotAt)}.`
+                            : 'Data unavailable: this does not mean zero and no previous snapshot exists.'}
                     </p>
                     {reason && (
                         <p style={{ margin: '0.25rem 0 0', color: 'var(--text-muted)', fontSize: '0.8rem' }}>
-                            Dettaglio: {reason}
+                            Detail: {reason}
                         </p>
                     )}
                 </div>
@@ -62,10 +62,10 @@ export default function KpiAvailabilityBanner({
                 className="btn btn-secondary btn-sm"
                 onClick={onRetry}
                 disabled={retrying}
-                aria-label={retrying ? 'Riprova caricamento KPI in corso' : 'Riprova caricamento KPI'}
+                aria-label={retrying ? 'Retrying KPI load in progress' : 'Retry KPI load'}
             >
                 <RefreshCcw size={14} aria-hidden="true" />
-                {retrying ? 'Riprovo…' : 'Riprova'}
+                {retrying ? 'Retrying…' : 'Retry'}
             </button>
         </div>
     );

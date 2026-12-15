@@ -141,14 +141,14 @@ export default function ObservabilityKPI() {
         <div className="animate-in observability-page">
             <header className="observability-page-header">
                 <div className="observability-page-title">
-                    <h1 className="page-title">Osservabilità gare</h1>
-                    <p className="page-subtitle">Stato, indicatori e prossime azioni; i dettagli tecnici sono nelle sezioni di approfondimento.</p>
+                    <h1 className="page-title">Tender Observability</h1>
+                    <p className="page-subtitle">Status, indicators and next actions; technical details live in the deep-dive sections.</p>
                 </div>
                 <div className="observability-page-controls">
                     <label className="observability-tender-picker">
-                        <span>Gara selezionata</span>
+                        <span>Selected tender</span>
                         <select
-                            aria-label="Seleziona gara"
+                            aria-label="Select tender"
                             value={portfolio.selectedTenderId ?? ''}
                             onChange={(event) => {
                                 const tenderId = Number.parseInt(event.target.value, 10);
@@ -156,7 +156,7 @@ export default function ObservabilityKPI() {
                             }}
                         >
                             <option value="" disabled>
-                                {portfolio.tenders.length === 0 ? 'Nessuna gara disponibile' : 'Scegli una gara'}
+                                {portfolio.tenders.length === 0 ? 'No tenders available' : 'Choose a tender'}
                             </option>
                             {portfolio.tenders.map((tender) => (
                                 <option key={tender.id} value={tender.id}>
@@ -172,7 +172,7 @@ export default function ObservabilityKPI() {
                         disabled={retrying}
                     >
                         <RefreshCcw size={14} aria-hidden="true" />
-                        {retrying ? 'Aggiornamento…' : 'Aggiorna'}
+                        {retrying ? 'Refreshing…' : 'Refresh'}
                     </button>
                 </div>
             </header>

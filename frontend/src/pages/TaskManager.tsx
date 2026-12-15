@@ -216,9 +216,9 @@ export default function TaskManager() {
                 {/* Action Cards */}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
                     {[
-                        { type: 'index' as const, icon: FileText, label: 'Index Document', desc: 'Indicizza documento nel RAG', color: '#3b82f6' },
-                        { type: 'generate' as const, icon: Play, label: 'Generate Section', desc: 'Genera sezione con LLM', color: '#8b5cf6' },
-                        { type: 'export' as const, icon: FileDown, label: 'Export PDF', desc: 'Esporta proposta in PDF', color: '#10b981' },
+                        { type: 'index' as const, icon: FileText, label: 'Index Document', desc: 'Index document in RAG', color: '#3b82f6' },
+                        { type: 'generate' as const, icon: Play, label: 'Generate Section', desc: 'Generate section with LLM', color: '#8b5cf6' },
+                        { type: 'export' as const, icon: FileDown, label: 'Export PDF', desc: 'Export proposal as PDF', color: '#10b981' },
                     ].map(item => (
                         <motion.button
                             key={item.type}
@@ -237,7 +237,7 @@ export default function TaskManager() {
                 {/* IDs Button */}
                 <button onClick={loadAvailableIds} style={{ width: '100%', padding: '0.75rem', background: 'rgba(17, 24, 39, 0.8)', border: '1px solid rgba(255, 255, 255, 0.1)', borderRadius: '0.75rem', color: '#9ca3af', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', marginBottom: '2rem' }}>
                     <List size={18} />
-                    Mostra ID disponibili
+                    Show available IDs
                 </button>
 
                 {/* Task History */}

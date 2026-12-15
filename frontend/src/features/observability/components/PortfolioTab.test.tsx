@@ -54,7 +54,7 @@ describe('PortfolioTab', () => {
             />,
         );
 
-        expect(html).toContain('Gare monitorate');
+        expect(html).toContain('Monitored tenders');
         expect(html).toContain('Gara test');
         expect(html).toContain('Copertura bassa');
         expect(html).toContain('Una gara in decisione.');

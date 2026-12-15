@@ -105,16 +105,16 @@ if (!confirm(`Revoke ${userName}'s access to this tender?`)) return;
                 <div>
                     <h1 className="page-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                         <Shield size={28} color="#60a5fa" />
-                        Gestione Permessi Tender
+                        Tender Permissions
                     </h1>
                     <p className="page-subtitle">
-                        Assegna utenti non admin ai tender creati e gestisci gli accessi in modo centralizzato
+                        Assign non-admin users to created tenders and manage access centrally
                     </p>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                     <Users size={18} color="#64748b" />
                     <span style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-                        {nonAdminUsers.length} utenti · {tenders.length} tender
+                        {nonAdminUsers.length} users · {tenders.length} tenders
                     </span>
                 </div>
             </div>
@@ -175,7 +175,7 @@ if (!confirm(`Revoke ${userName}'s access to this tender?`)) return;
                     <Search size={18} color="#64748b" />
                     <input
                         className="form-input"
-                        placeholder="Cerca per nome tender o proprietario..."
+                        placeholder="Search by tender name or owner..."
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
                         style={{ flex: 1, border: 'none', background: 'transparent' }}
@@ -200,7 +200,7 @@ if (!confirm(`Revoke ${userName}'s access to this tender?`)) return;
                         <div className="empty-state" style={{ padding: '3rem 0' }}>
                             <FileText size={48} />
                             <h3>No tenders found</h3>
-                            <p>Non ci sono tender corrispondenti alla ricerca</p>
+                            <p>No tenders match the search</p>
                         </div>
                     ) : (
                         filteredTenders.map((tender, idx) => {
@@ -260,14 +260,12 @@ if (!confirm(`Revoke ${userName}'s access to this tender?`)) return;
                                                     marginLeft: '2.25rem',
                                                 }}
                                             >
-                                                Proprietario:{' '}
+                                                Owner:{' '}
                                                 <span style={{ color: 'var(--text-secondary)' }}>
                                                     {tender.owner_name || 'N/A'}
                                                 </span>
                                                 {' · '}
-                                                {tender.permissions.length} permess
-                                                {tender.permissions.length === 1 ? 'o' : 'i'} attiv
-                                                {tender.permissions.length === 1 ? 'o' : 'i'}
+                                                {tender.permissions.length} active permission{tender.permissions.length === 1 ? '' : 's'}
                                             </div>
                                         </div>
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -287,7 +285,7 @@ if (!confirm(`Revoke ${userName}'s access to this tender?`)) return;
                                                     fontSize: '0.75rem',
                                                 }}
                                             >
-                                                {tender.permissions.length} condivisioni
+                                                {tender.permissions.length} shares
                                             </span>
                                             {isExpanded ? (
                                                 <ChevronUp size={18} color="#64748b" />
@@ -395,7 +393,7 @@ if (!confirm(`Revoke ${userName}'s access to this tender?`)) return;
                                                                                     perm.user_name
                                                                                 );
                                                                             }}
-                                                                            title="Revoca accesso"
+                                                                            title="Revoke access"
                                                                             style={{
                                                                                 color: '#ef4444',
                                                                                 padding: '0.25rem',
@@ -435,7 +433,7 @@ if (!confirm(`Revoke ${userName}'s access to this tender?`)) return;
                                                                         className="form-label"
                                                                         style={{ fontSize: '0.75rem' }}
                                                                     >
-                                                                        Utente
+                                                                        User
                                                                     </label>
                                                                     <select
                                                                         className="form-select"
@@ -447,7 +445,7 @@ if (!confirm(`Revoke ${userName}'s access to this tender?`)) return;
                                                                         }
                                                                         style={{ fontSize: '0.8rem' }}
                                                                     >
-                                                                        <option value="">Seleziona utente...</option>
+                                                                        <option value="">Select user...</option>
                                                                         {availableUsers.map((u) => (
                                                                             <option key={u.id} value={u.id}>
                                                                                 {u.name} ({u.email})
@@ -460,7 +458,7 @@ if (!confirm(`Revoke ${userName}'s access to this tender?`)) return;
                                                                         className="form-label"
                                                                         style={{ fontSize: '0.75rem' }}
                                                                     >
-                                                                        Permesso
+                                                                        Permission
                                                                     </label>
                                                                     <select
                                                                         className="form-select"
@@ -485,7 +483,7 @@ if (!confirm(`Revoke ${userName}'s access to this tender?`)) return;
                                                                     ) : (
                                                                         <CheckCircle size={14} />
                                                                     )}
-                                                                    Conferma
+                                                                    Confirm
                                                                 </button>
                                                                 <button
                                                                     className="btn btn-ghost btn-sm"
@@ -511,7 +509,7 @@ if (!confirm(`Revoke ${userName}'s access to this tender?`)) return;
                                                             }}
                                                         >
                                                             <UserPlus size={14} />
-                                                            Aggiungi Accesso
+                                                            Grant Access
                                                         </button>
                                                     )}
                                                 </div>

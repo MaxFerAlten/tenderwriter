@@ -44,13 +44,13 @@ describe('ForecastTab rehearsal_summary', () => {
                 tender={null}
             />,
         );
-        expect(html).toContain('Riepilogo prova');
-        expect(html).toContain('Salute: Ambra');
-        expect(html).toContain('Punteggio: 71.4');
-        expect(html).toContain('Divergenza: 0.28');
-        expect(html).toContain('Bloccanti: 3');
-        expect(html).toContain('Rilavorazioni gravi: 2');
-        expect(html).toContain('Esecuzione #42');
+        expect(html).toContain('Rehearsal summary');
+        expect(html).toContain('Health: Amber');
+        expect(html).toContain('Score: 71.4');
+        expect(html).toContain('Divergence: 0.28');
+        expect(html).toContain('Blocking: 3');
+        expect(html).toContain('Severe rework: 2');
+        expect(html).toContain('Run #42');
     });
 
     it('renders empty state when run_id is null', () => {
@@ -73,10 +73,10 @@ describe('ForecastTab rehearsal_summary', () => {
                 tender={null}
             />,
         );
-        expect(html).toContain('Riepilogo prova');
-        expect(html).toContain('Non è ancora stata completata una prova');
-        expect(html).not.toContain('Salute:');
-        expect(html).not.toContain('Esecuzione #');
+        expect(html).toContain('Rehearsal summary');
+        expect(html).toContain('No rehearsal has been completed for this tender yet');
+        expect(html).not.toContain('Health:');
+        expect(html).not.toContain('Run #');
     });
 
     it('omits rehearsal summary card when forecast has no rehearsal_summary field', () => {
@@ -87,7 +87,7 @@ describe('ForecastTab rehearsal_summary', () => {
                 tender={null}
             />,
         );
-        expect(html).not.toContain('Riepilogo prova');
+        expect(html).not.toContain('Rehearsal summary');
     });
 
     it('hides zero-count chips but still shows score and divergence', () => {
@@ -110,11 +110,11 @@ describe('ForecastTab rehearsal_summary', () => {
                 tender={null}
             />,
         );
-        expect(html).toContain('Salute: Verde');
-        expect(html).toContain('Punteggio: 88.0');
-        expect(html).toContain('Divergenza: 0.05');
-        expect(html).not.toContain('Bloccanti:');
-        expect(html).not.toContain('Rilavorazioni gravi:');
+        expect(html).toContain('Health: Green');
+        expect(html).toContain('Score: 88.0');
+        expect(html).toContain('Divergence: 0.05');
+        expect(html).not.toContain('Blocking:');
+        expect(html).not.toContain('Severe rework:');
     });
 
     it('uses the forecast response metadata for the method and Markov fallback', () => {
@@ -130,8 +130,8 @@ describe('ForecastTab rehearsal_summary', () => {
             <ForecastTab forecast={forecast} analysisJob={null} tender={null} />,
         );
 
-        expect(html).toContain('Euristico · Markov non disponibile');
-        expect(html).toContain('Fallback: Markov non disponibile: dati insufficienti');
-        expect(html).toContain('Confidenza forecast: 73%');
+        expect(html).toContain('Heuristic · Markov unavailable');
+        expect(html).toContain('Fallback: Markov unavailable: insufficient data');
+        expect(html).toContain('Forecast confidence: 73%');
     });
 });

@@ -192,7 +192,7 @@ export default function OnlyOfficeEditor({
             }
 
             setError(
-                "L'editor OnlyOffice non ha completato il caricamento entro 30 secondi. Verifica la connessione al servizio e riprova."
+                "The OnlyOffice editor did not finish loading within 30 seconds. Check the service connection and retry."
             );
             setLoading(false);
         }, ONLYOFFICE_LOAD_TIMEOUT_MS);
@@ -446,7 +446,7 @@ export default function OnlyOfficeEditor({
                         onClick={() => initEditor()}
                         style={{ marginTop: '0.5rem' }}
                     >
-                        Riprova
+                        Retry
                     </button>
                 </div>
             )}

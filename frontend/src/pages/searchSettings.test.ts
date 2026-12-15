@@ -169,6 +169,6 @@ describe('searchSettings', () => {
             contextMode: 'full_document',
         });
 
-        expect(chips).toContain('Documento #7 intero');
+        expect(chips).toContain('Full document #7');
     });
 });

@@ -772,11 +772,11 @@ export default function DataExplorerPage() {
                             </div>
                             <div style={{ flex: 1 }}>
                                 <div style={{ fontWeight: 600, color: accentAmber, fontSize: '0.92rem' }}>
-                                    Schema non presente
+                                    Schema not present
                                 </div>
                                 <div style={{ color: '#94a3b8', fontSize: '0.78rem', marginTop: 2 }}>
-                                    Le collections Qdrant e lo schema Neo4j non sono ancora stati creati.
-                                    Inizializza il RAG Engine oppure carica un documento per crearli automaticamente.
+                                    The Qdrant collections and Neo4j schema have not been created yet.
+                                    Initialize the RAG Engine or upload a document to create them automatically.
                                 </div>
                             </div>
                             <button
@@ -797,7 +797,7 @@ export default function DataExplorerPage() {
                                 }}
                             >
                                 <Zap size={14} />
-                                {isInitializing ? 'Inizializzazione...' : 'Inizializza Schema'}
+                                {isInitializing ? 'Initializing…' : 'Initialize Schema'}
                             </button>
                         </motion.div>
                     )}
@@ -815,8 +815,8 @@ export default function DataExplorerPage() {
                         >
                             <Layers size={18} color={accentBlue} />
                             <div style={{ color: '#94a3b8', fontSize: '0.82rem' }}>
-                                <span style={{ color: accentGreen, fontWeight: 600 }}>Schema pronto.</span>{' '}
-                                I database sono vuoti. Carica un documento in un tender per popolare Qdrant e Neo4j con i dati.
+                                <span style={{ color: accentGreen, fontWeight: 600 }}>Schema ready.</span>{' '}
+                                The databases are empty. Upload a document in a tender to populate Qdrant and Neo4j with data.
                             </div>
                         </motion.div>
                     )}
